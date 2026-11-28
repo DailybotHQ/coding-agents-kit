@@ -680,6 +680,157 @@ check("usage antigravity: the planted tokens never reach the output",
 shutil.rmtree(os.path.join(PROFILES, "antigravity"))
 server.set_routes({"/claude": {"json": WINDOWS_OK}, "/codex": {"json": WINDOWS_OK}, "/zai": {"json": ZAI_OK}})
 
+
+# ------------------------------------------------------ last known reading
+# A row that cannot be read now keeps showing what was last read (display
+# only): never on an ok row, never older than seven days, never a number for
+# a window that is over, and never visible to ak pick or ak capacity.
+
+import capacity  # noqa: E402
+import pick  # noqa: E402
+
+LATER = NOW + 3 * 3600                      # the 5-hour window (reset at NOW + 8040) is over, the 7-day one is not
+WORK_LOGIN = os.path.join(PROFILES, "claude", "work", ".credentials.json")
+WORK_CACHE = os.path.join(CACHE_DIR, "claude@work.json")
+SCHEMA_FILE = os.path.join(ROOT, "docs", "schema", "usage-v1.json")
+
+
+def rows_at(args, now, env=None):
+    code, out, _ = run(["--json"] + args, env or ENV, now=now)
+    return code, json.loads(out)["rows"], out
+
+
+def schema_valid(text):
+    path = os.path.join(TMP, "last-known.json")
+    write(path, text)
+    proc = subprocess.run([sys.executable, os.path.join(HERE, "schema_check.py"), SCHEMA_FILE, path],
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    return proc.stdout.decode().strip()
+
+
+server.set_routes({"/claude": {"json": WINDOWS_OK}, "/codex": {"json": WINDOWS_OK}, "/zai": {"json": ZAI_OK}})
+login(WORK_LOGIN)
+code, fresh, fresh_out = rows_at(["claude"], NOW)
+check("usage last known: an ok row never carries last_known",
+      [r["profile"] for r in fresh if r["status"] == "ok"] == ["@default", "@work"]
+      and not any("last_known" in r for r in fresh if r["status"] == "ok"), str(fresh))
+cache_before = open(WORK_CACHE).read()
+
+login(WORK_LOGIN, exp=LATER - 10)
+before = len(server.requests)
+files_before = tree_state(TMP)
+code, rows, out = rows_at(["claude", "@work"], LATER)
+row = rows[0]
+known = row.get("last_known") or {}
+check("usage last known: an expired row carries its last reading, with when it was read and its age",
+      known.get("read_at") == usage.iso_utc(NOW) and known.get("age_s") == 3 * 3600 and known.get("plan") == "max"
+      and [w["id"] for w in known.get("windows", [])] == ["5h", "7d"], str(row))
+check("usage last known: the row is still a problem row (status, empty windows, error, exit 1)",
+      row["status"] == "expired" and row["windows"] == [] and row["error"] and code == 1, "%s %s" % (code, row))
+wins = known.get("windows") or [{}, {}]
+check("usage last known: a window whose reset time has passed is reset, with no number",
+      wins[0].get("reset") is True and wins[0].get("used_pct") is None and "used" not in wins[0], str(wins[0]))
+check("usage last known: a window still running keeps what was read",
+      wins[1].get("reset") is False and wins[1].get("used_pct") == 13.5
+      and wins[1].get("resets_at") == usage.iso_utc(NOW + 90000), str(wins[1]))
+check("usage last known: producing it makes no request", len(server.requests) == before, str(len(server.requests) - before))
+check("usage last known: ... and writes nothing, the usage cache included",
+      [s for s in tree_state(TMP) if s[0] != os.path.join(TMP, "last-known.json")]
+      == [s for s in files_before if s[0] != os.path.join(TMP, "last-known.json")])
+check("usage last known: the stored reading is untouched and never holds the block",
+      open(WORK_CACHE).read() == cache_before and "last_known" not in cache_before)
+check("usage last known: the output validates against docs/schema/usage-v1.json", schema_valid(out) == "valid",
+      schema_valid(out)[:300])
+check("usage last known: no token or key value in the block", PLANTED_LOGIN not in out and PLANTED_PROVIDER not in out)
+
+os.rename(WORK_CACHE, WORK_CACHE + ".aside")
+_c, bare, _o = rows_at(["claude", "@work"], LATER)
+os.rename(WORK_CACHE + ".aside", WORK_CACHE)
+check("usage last known: without a stored reading the row has no such key",
+      "last_known" not in bare[0] and bare[0]["status"] == "expired", str(bare[0]))
+check("usage last known: the rest of the row is what it is without a stored reading",
+      {k: v for k, v in row.items() if k != "last_known"} == bare[0], "%s != %s" % (row, bare[0]))
+
+WEEK = usage.state.LAST_KNOWN_MAX_AGE
+login(WORK_LOGIN, exp=NOW + 1)
+_c, edge, _o = rows_at(["claude", "@work"], NOW + WEEK)
+_c, past, _o = rows_at(["claude", "@work"], NOW + WEEK + 1)
+check("usage last known: a reading exactly seven days old is still shown, one second older is not",
+      edge[0]["status"] == "expired" and "last_known" in edge[0] and "last_known" not in past[0],
+      "%s / %s" % (edge[0], past[0]))
+check("usage last known: after seven days every window of it is over", all(w["reset"] for w in edge[0]["last_known"]["windows"]))
+
+login(WORK_LOGIN, exp=LATER - 10)
+text = run(["claude", "@work"], ENV, now=LATER)[1]
+lines = text.splitlines()
+status_line = next((line for line in lines if "@work" in line), "")
+check("usage last known: the table keeps the status and its hint on the account's line",
+      "expired" in status_line and "open ak claude @work once to renew" in status_line, text)
+check("usage last known: ... and lists the last windows under it, dated",
+      any("7-day" in line and "14%" in line and "last read 3h 0m ago" in line for line in lines), text)
+check("usage last known: a window that is over prints as reset, never as a percentage",
+      any("5-hour" in line and "reset since" in line and "%" not in line for line in lines), text)
+check("usage last known: a problem row without a stored reading prints as before",
+      "last read" not in run(["claude", "@work"], ENV, now=NOW + WEEK + 1)[1])
+narrow = run(["claude", "@work"], ENV, now=LATER, platform=usage.Platform("linux", True, "utf-8", {"TERM": "xterm"}, 60))[1]
+check("usage last known: the dated lines also fit a narrow terminal",
+      all(len(usage._visible(line)) <= 60 for line in narrow.splitlines()), narrow)
+
+# the other statuses that keep a last reading
+login(WORK_LOGIN)
+server.set_routes({"/claude": {"status": 500, "body": "boom"}})
+_c, errored, _o = rows_at(["claude", "@work"], LATER)
+check("usage last known: an error row carries it", errored[0]["status"] == "error" and "last_known" in errored[0], str(errored[0]))
+server.set_routes({"/claude": {"status": 401, "body": "no"}})
+_c, rejected, _o = rows_at(["claude", "@work"], LATER)
+check("usage last known: a rejected login (no_scope) carries it",
+      rejected[0]["status"] == "no_scope" and "last_known" in rejected[0], str(rejected[0]))
+os.remove(WORK_LOGIN)
+_c, gone, _o = rows_at(["claude", "@work"], LATER)
+check("usage last known: a profile whose login is gone (no_login) carries it",
+      gone[0]["status"] == "no_login" and "last_known" in gone[0], str(gone[0]))
+login(WORK_LOGIN)
+
+# nobody decides on an old reading
+login(WORK_LOGIN, exp=LATER - 10)
+
+
+def quiet(fn):
+    out, saved = io.StringIO(), sys.stderr
+    sys.stderr = io.StringIO()
+    try:
+        try:
+            code = fn(out)
+        except AkError as exc:
+            code = exc.code
+    finally:
+        sys.stderr = saved
+    return code, out.getvalue()
+
+
+code, out = quiet(lambda o: pick.main(MODEL, ["claude", "@work", "--json"], dict(ENV), now=LATER, stdout=o))
+picked = json.loads(out) if out.strip() else {}
+check("usage last known: ak pick refuses an expired account whatever its last reading said",
+      code == pick.EXIT_NONE and picked.get("chosen") == [] and "last_known" not in out, "%s %s" % (code, out[:300]))
+code, out = quiet(lambda o: capacity.main(MODEL, ["claude", "@work", "--json"], dict(ENV), now=LATER, stdout=o))
+cap = json.loads(out) if out.strip() else {}
+check("usage last known: ak capacity reports no room from it (verdict unknown, no headroom)",
+      cap.get("status") == "expired" and cap.get("verdict") == "unknown" and cap.get("headroom_pct") is None
+      and "last_known" not in out, out[:300])
+check("usage last known: neither wrote the block into the usage cache", "last_known" not in open(WORK_CACHE).read())
+
+# a stored reading without windows (a 429 replaced it) is nothing to show
+login(WORK_LOGIN)
+server.set_routes({"/claude": {"status": 429, "body": "slow down"}})
+rows_at(["claude", "@work"], LATER)
+login(WORK_LOGIN, exp=LATER - 10)
+_c, limited, _o = rows_at(["claude", "@work"], LATER + 60)
+check("usage last known: a stored reading with no windows adds nothing", "last_known" not in limited[0], str(limited[0]))
+
+login(WORK_LOGIN)
+server.set_routes({"/claude": {"json": WINDOWS_OK}, "/codex": {"json": WINDOWS_OK}, "/zai": {"json": ZAI_OK}})
+rows_at(["claude", "@work"], NOW)
+
 server.stop()
 if FAILS:
     sys.exit(1)

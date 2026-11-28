@@ -24,6 +24,7 @@ import common
 CACHE_SCHEMA = "usage-cache-v1"
 DEFAULT_MAX_AGE = 300
 MAX_MAX_AGE = 86400
+LAST_KNOWN_MAX_AGE = 7 * 86400      # the longest window the kit reads; older says nothing current
 CACHE_NOTE = "the usage cache holds usage numbers only; ak usage is the only command that always reads live"
 
 # The usage-v1 row keys the cache keeps (window keys below). Anything else
@@ -128,11 +129,9 @@ def cache_put(env, row, now):
     return True
 
 
-def cache_get(env, cli, profile, now, max_age):
-    """(row, age_seconds) when a fresh entry exists for this account, else
-    (None, None). A corrupt, foreign or future-dated entry is a miss."""
-    if max_age <= 0:
-        return None, None
+def _cache_entry(env, cli, profile, now):
+    """(row, age_seconds) of the stored reading of this account, whatever its
+    age, else (None, None). A corrupt, foreign or future-dated entry is a miss."""
     doc = read_json(_cache_path(env, cli, profile))
     if not doc or doc.get("schema") != CACHE_SCHEMA:
         return None, None
@@ -142,9 +141,32 @@ def cache_get(env, cli, profile, now, max_age):
     if row.get("cli") != cli or row.get("profile") != profile or not isinstance(row.get("windows"), list):
         return None, None
     age = int(now) - stamp
-    if age < 0 or age > max_age:
+    if age < 0:
         return None, None
     return _clean_row(row), age
+
+
+def cache_get(env, cli, profile, now, max_age):
+    """(row, age_seconds) when a fresh entry exists for this account, else
+    (None, None). A corrupt, foreign or future-dated entry is a miss."""
+    if max_age <= 0:
+        return None, None
+    row, age = _cache_entry(env, cli, profile, now)
+    if row is None or age > max_age:
+        return None, None
+    return row, age
+
+
+def cache_last(env, cli, profile, now):
+    """(row, age_seconds) of this account's last stored reading when it is at
+    most LAST_KNOWN_MAX_AGE old, else (None, None). For display only
+    (`ak usage`'s `last_known`): a reading this old is never fresh, so
+    nothing that chooses an account or reports room reads it; cache_get is
+    the only reader those use."""
+    row, age = _cache_entry(env, cli, profile, now)
+    if row is None or age > LAST_KNOWN_MAX_AGE:
+        return None, None
+    return row, age
 
 
 # ------------------------------------------------------- advisory tokens

@@ -147,6 +147,12 @@ profile and its headroom, nothing else.
   (no read-modify-write, safe under concurrent runs), pruned past the newest
   5000 per account. Read only by `ak usage` for its `advisory` block, which
   never reaches the usage cache, `ak capacity` or `ak pick`.
+- **Last known reading:** for a row it cannot read now (`expired`,
+  `no_scope`, `no_login`, `error`), `ak usage` shows the reading already in
+  the usage cache when it is at most seven days old (`last_known`). It is
+  read from the kit's own file: no request, no login touched, nothing
+  written, and it holds usage numbers only. `ak capacity` and `ak pick`
+  never read a reading that old, so no account is chosen on it.
 - **Accounts:** work moves only among the accounts you declared for the work,
   within each vendor's terms; no agent creates an account, renews a login or
   spends a Codex reset.

@@ -13,6 +13,21 @@ permission posture changes.
 
 ## [Unreleased]
 
+### Added
+
+- **`ak usage` keeps showing an account it cannot read now.** A row that is
+  `expired`, `no_scope`, `no_login` or `error` used to be a status and a hint
+  with nothing else. When the kit's usage cache still holds an earlier
+  reading of that account, at most seven days old, the table now lists that
+  reading's windows under the status line, dimmed and dated (`last read 3h 0m
+  ago`), and `ak usage --json` carries it as the additive `last_known` block
+  (`read_at`, `age_s`, `plan`, `windows`, each window with `reset`). A window
+  whose reset time has passed is marked reset and carries no number. The row
+  is still a problem row: its status, its empty `windows` and the exit code
+  are unchanged, and `ak pick` and `ak capacity` never choose an account or
+  report room from it. Showing it makes no request and writes nothing.
+  Interface stays **1**; `usage-v1` gains one optional key.
+
 ## [1.5.2] - 2026-11-19
 
 A patch release with no runtime change: `ak` behaves exactly as in 1.5.1, and
