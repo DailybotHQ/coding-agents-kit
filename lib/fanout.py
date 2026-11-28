@@ -394,7 +394,21 @@ def moves_used(attempts):
 
 
 def work(run, lane):
-    """A lane, start to finish.
+    """A lane, start to finish; a failure of the kit itself is that lane's
+    result (exit 70), never a run that hangs or reports nothing."""
+    try:
+        _work(run, lane)
+    except Exception as exc:        # pragma: no cover - a kit bug
+        with run.changed:
+            lane["state"] = "done"
+            lane["result"] = {"kind": lane["kind"], "profile": None, "exit": EXIT_INTERNAL, "duration_s": 0.0,
+                              "result_text": "", "truncated": False, "attempts": [],
+                              "error": "internal error in ak fanout: %s" % exc.__class__.__name__}
+            run.changed.notify_all()
+
+
+def _work(run, lane):
+    """The lane's loop.
 
     An account that is busy now (an exclusive account another lane of this
     run holds) is waited for: the lane tries again each time another lane
@@ -451,7 +465,8 @@ def own_worktree(env, repo, run_id, lane):
     if not isinstance(path, str) or not isinstance(tid, str) or not TASK_ID.match(tid) or not os.path.isabs(path):
         return "the record does not name a lane's worktree"
     parts = os.path.normpath(path).split(os.sep)
-    if parts[-1] != tid or run_id not in (parts[-2:-1] + parts[-3:-2]) or os.path.normpath(path) != path:
+    placed = parts[-2:-1] == [run_id] or parts[-3:-1] == [run_id, "wt"]
+    if parts[-1] != tid or not placed or os.path.normpath(path) != path:
         return "%s is not where this run puts a lane" % path
     real = os.path.realpath(path)
     if real == os.path.realpath(repo):
@@ -512,6 +527,12 @@ def execute(model, opts, env, cwd=None, now=None, stdin=None):
     if code != 0 or not base:
         raise AkError("--base %s is not a commit in this repository" % opts["base"], EXIT_USAGE)
     run_id = new_run_id(now)
+    for _ in range(8):                          # an id already on record is another run's: never share its record
+        if not os.path.lexists(os.path.join(root(env), run_id)):
+            break
+        run_id = new_run_id(now)
+    else:
+        raise AkError("could not name a new fan-out run; try again", EXIT_INTERNAL)
     run = Run(env, run_id, repo, base, opts["owner"] or "fanout:%s" % run_id, opts, tasks)
     run.created = time.time() if now is None else now
     run.save()
@@ -690,9 +711,9 @@ def clean(env, run_id, discard=False):
         return EXIT_KEPT, lines + ["run %s: %d lane%s kept; its record stays" % (run_id, kept, "" if kept == 1 else "s")]
     # Every lane is gone: the record goes too. Known names only, never a tree.
     for lane in doc["lanes"]:
-        tree = str(lane.get("worktree"))
-        if os.path.dirname(tree) != os.path.join(directory, "wt"):
-            _rmdir(os.path.dirname(tree))               # --worktrees DIR/<run-id>, when it is empty
+        parent = os.path.dirname(str(lane.get("worktree")))
+        if os.path.basename(parent) == run_id and parent != directory:
+            _rmdir(parent)                              # --worktrees DIR/<run-id>, when it is empty; nothing else
     _unlink(os.path.join(directory, "run.json"))
     _rmdir(os.path.join(directory, "wt"))
     _rmdir(directory)

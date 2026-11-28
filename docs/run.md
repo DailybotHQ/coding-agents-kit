@@ -113,7 +113,7 @@ environment exactly as an interactive launch does; Cline variants run
 | 0 | the agent finished and reported success |
 | 1 | the agent finished and reported failure (non-zero CLI exit, or an error in its JSON output) |
 | 2 | usage error (bad option, missing `--` or prompt, `--cwd` not a directory, unknown kind) |
-| 3 | the CLI is not installed, or not logged in for that profile, or its provider key or the profile is missing |
+| 3 | the CLI is not installed, or not logged in for that profile, or its provider key or the profile is missing; with `--pick`, also when no account has room |
 | 4 | timeout: the process tree was killed |
 | 5 | cancelled: `ak run` received SIGTERM (or SIGINT) and killed the process tree |
 | ≥ 64 | kit internal error |

@@ -125,6 +125,9 @@ g(standalone, "init", "-q", ".")
 answer = fanout.own_worktree(ENV, REPO, RUN_A, dict(lane, worktree=standalone))
 check("fanout own: a separate repository sitting at a lane-shaped path is refused (it is not a worktree of this one)",
       isinstance(answer, str) and "not a worktree of" in answer, str(answer))
+nested = os.path.join(os.path.dirname(os.path.dirname(lane["worktree"])), "elsewhere", "one")
+check("fanout own: only <run id>/<id> and <run id>/wt/<id> are a lane's place, not <run id>/<anything>/<id>",
+      "is not where this run puts a lane" in str(fanout.own_worktree(ENV, REPO, RUN_A, dict(lane, worktree=nested))))
 check("fanout own: a lane id that is not one is refused",
       isinstance(fanout.own_worktree(ENV, REPO, RUN_A, dict(lane, id="../one")), str))
 check("fanout own: the same worktree under another run's id is refused",
@@ -269,6 +272,35 @@ with open(os.path.join(fanout.root(ENV), "20260101-000000-bbbb", "run.json"), "w
     handle.write("{ damaged")
 check("fanout clean: a record that cannot be read removes nothing (exit 3)",
       clean("20260101-000000-bbbb", discard=True)[0] == 3 and os.path.isdir(foreign["lanes"][0]["worktree"]))
+
+# an edited record cannot make clean remove a directory, even an empty one
+RUN_E = "20260101-000000-9999"
+dir_e, doc_e = new_run(REPO, BASE, RUN_E, ["one"])
+bystander = os.path.join(TMP, "bystander")
+os.makedirs(bystander)
+rewrite(dir_e, lambda doc: doc["lanes"].append({"id": "ghost", "kind": "claude", "created": False,
+                                                 "worktree": os.path.join(bystander, "ghost"), "exit": None}))
+code, lines = clean(RUN_E)
+check("fanout clean: an empty directory an edited record points next to is left in place",
+      code == 0 and os.path.isdir(bystander) and not os.path.exists(dir_e), "%s %s" % (code, lines))
+
+# a run never takes over the record of another one
+taken = "20260101-000000-7777"
+os.makedirs(os.path.join(fanout.root(ENV), taken))
+ids = iter([taken, taken, "20260101-000000-8888"])
+real_id = fanout.new_run_id
+fanout.new_run_id = lambda now=None: next(ids)
+tasks_file = os.path.join(TMP, "tasks.json")
+with open(tasks_file, "w") as handle:
+    json.dump({"tasks": [{"id": "one", "prompt": "x", "kind": "claude-glm"}]}, handle)
+import kinds  # noqa: E402
+try:
+    code, doc = fanout.execute(kinds.load(), fanout.parse_run(["--tasks", tasks_file, "--failover", "0"]), dict(ENV), cwd=REPO)
+finally:
+    fanout.new_run_id = real_id
+check("fanout: a run id already on record is never reused (the run takes the next free one)",
+      doc["run_id"] == "20260101-000000-8888" and os.listdir(os.path.join(fanout.root(ENV), taken)) == [], str(doc.get("run_id")))
+clean("20260101-000000-8888")
 
 # --worktrees DIR: the lanes live outside the state directory and are still the run's
 RUN_W = "20260101-000000-abab"

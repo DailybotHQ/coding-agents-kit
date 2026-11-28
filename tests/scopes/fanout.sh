@@ -310,7 +310,7 @@ sys.exit(1)' "${ROOT}/lib"
   expect_has "fanout clean: it says what it removed" "${out}" "removed  slow"
   expect_has "fanout clean: ... and that the run is gone" "${out}" "run ${run} removed"
   expect_eq "fanout clean: its worktrees, branches and record are gone" \
-    "$(fanout_git "${FAN_REPO}" branch --list "ak/${run}/*" | wc -l | tr -d ' '):$(ls "${BOX}/home/.local/state/agentkit/fanout" | grep -c "^${run}$")" "0:0"
+    "$(fanout_git "${FAN_REPO}" branch --list "ak/${run}/*" | wc -l | tr -d ' '):$(test -e "${BOX}/home/.local/state/agentkit/fanout/${run}" && echo there || echo gone)" "0:gone"
   fanout_tasks "${tasks}" claude keepme
   fanout_run FAKE_WRITE=work-in-progress.txt -- fanout run --tasks "${tasks}" --json
   run="$(json_get "${BOX}/out" 'd["run_id"]')"; wt="$(json_get "${BOX}/out" 'd["lanes"][0]["worktree"]')"
