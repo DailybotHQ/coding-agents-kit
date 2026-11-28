@@ -2,6 +2,7 @@
 
 ```
 ak run <kind> [@profile] [--cwd DIR] [--timeout SECONDS] [--output-format text|json] [--ask | --auto] [--trust-cwd] -- "<prompt>"
+ak run <kind> --pick [--failover N] [--fallback KIND,KIND] [--owner ADDR] [--exclude @profile]... [the same options] -- "<prompt>"
 ```
 
 Runs one prompt non-interactively in `--cwd` (default: the current
@@ -34,6 +35,53 @@ could run commands. (`ak.cmd` is for typing at a prompt.) The kit itself
 starts npm-installed CLIs as `node <script>` and refuses cmd metacharacters
 for any other batch target.
 
+## Letting `ak` choose the account: `--pick`
+
+`ak run <kind> --pick` runs on the account [`ak pick <kind>`](usage.md#choosing-an-account)
+would name: the same policy, the same cache, the same answer. It replaces
+`@profile` (both together is a usage error), and an inherited
+`AGENTKIT_PROFILE` does not pin it. When no account of the kind has room the
+run does not start: exit 3, and the error names the soonest reset.
+
+| Option | Meaning |
+| --- | --- |
+| `--failover N` | up to N further attempts on another account (0–3, default 0) |
+| `--fallback KIND,KIND` | further kinds, in priority order, tried when the kinds before them have no account left |
+| `--owner ADDR` | hold an [`ak lease`](usage.md) on the account while an attempt runs, released when it ends — on success, failure, timeout and cancellation alike |
+| `--exclude @profile` | leave an account out of the choice, for every kind (repeatable) — one already found spent, or busy |
+
+All four need `--pick`.
+
+### When a run moves to another account
+
+Only with `--failover`, and only on one of two triggers:
+
+1. **The attempt never started** — exit 3: the CLI is missing, the account is
+   not logged in, its key or profile is missing, or the account is leased to
+   someone else.
+2. **The attempt ended with exit 1 or 4 and the account is spent** — a fresh
+   reading of that account's usage (not the cache) shows a governing window
+   with no room left, or the vendor answers "rate limited".
+
+Nothing else moves a run: not a plain failure on an account that still has
+room, not a plain timeout, not exit 2, not a cancellation. The decision rests
+on the vendor's number; the agent's words are never matched. An account with
+no readable quota is never judged spent.
+
+**The workspace rule.** An attempt that started may have written files, and a
+second attempt must not run on top of them. After a started attempt, the run
+moves on only when `--cwd` is inside a git work tree whose `HEAD` and status
+(tracked changes and untracked files; ignored files are not seen) are exactly
+what they were before the attempt. Outside git, or without a `git`
+executable, only trigger 1 moves a run. `ak run` never resets, stashes or
+cleans anything: when the work tree changed, the run stops there and says
+`cwd changed`. For retries that start from a clean copy each time, use a
+worktree per task ([Orchestration](orchestration.md)).
+
+The failed account is left out of the next choice; `--ask` and
+`AGENTKIT_PERMISSIONS=ask` apply to every attempt; each move is one line on
+stderr (`ak: claude @work: account spent; trying another account`).
+
 ## Mapping (frozen, per CLI)
 
 | Kind | Command |
@@ -65,7 +113,7 @@ environment exactly as an interactive launch does; Cline variants run
 | 0 | the agent finished and reported success |
 | 1 | the agent finished and reported failure (non-zero CLI exit, or an error in its JSON output) |
 | 2 | usage error (bad option, missing `--` or prompt, `--cwd` not a directory, unknown kind) |
-| 3 | the CLI is not installed, or not logged in for that profile, or its provider key or the profile is missing |
+| 3 | the CLI is not installed, or not logged in for that profile, or its provider key or the profile is missing; with `--pick`, also when no account has room |
 | 4 | timeout: the process tree was killed |
 | 5 | cancelled: `ak run` received SIGTERM (or SIGINT) and killed the process tree |
 | ≥ 64 | kit internal error |
@@ -97,6 +145,10 @@ CLI's own output (its transcript, including its JSON stream) goes to stderr.
 | `truncated` | `result_text` was cut at 64 KiB, or the CLI's output exceeded the 8 MiB kept for extraction |
 | `tokens` | present on `--output-format json` runs that started (a run that never started carries `error` instead): the run's **reported** token counts `{input, output, cache_read, cache_write, total}` extracted from the CLI's own JSON per the providers.toml `run.tokens` table (Claude's `usage`, Codex's last `turn.completed`) — a field the CLI does not report stays `null`, never imputed and never summed by ak; a CLI with no `run.tokens` table reports all-null fields. Fields mean what each CLI reports: Codex's `input` **includes** its cached input (`cache_read` is a subset of it), Claude's `input` excludes cache reads and writes, and Claude reports no `total`. Only `--output-format json` envelopes carry `tokens`. Advisory per-account sums of these observed values surface in `ak usage --json` (`advisory`); runs whose counts the CLI did not report are never counted |
 | `error` | present only when the run never started: the one-line reason |
+| `attempts` | **only with `--pick`** (additive): one entry per attempt, in order — `kind`, `profile`, `exit`, `cli_exit`, `duration_s`, and `reason`: why the run moved on from it (`not ready`, `account spent`), `null` on the last one. Empty when no account had room. The fields above describe the last attempt |
+| `failover` | **only with `--pick`** (additive): `null`, or why the run stopped moving: `no account left`, `limit reached` (the `--failover` count is used up) or `cwd changed` (the workspace rule) |
+
+A run without `--pick` has neither key: its envelope is exactly what it was.
 
 The result is the agent's claim. A caller that needs proof runs its own
 checks afterwards (DeepWorkPlan treats a delegate's result as `asserted`
@@ -108,4 +160,5 @@ evidence until its own gate runner observes it).
 ak run claude -- "summarise the README in one line"
 ak run codex @work --cwd ~/src/api --timeout 900 --output-format json -- "fix the failing test in tests/test_auth.py"
 { echo "Review this diff:"; git diff; } | ak run pi --output-format json -- -
+ak run claude --pick --failover 1 --fallback codex --output-format json -- "fix the failing test"
 ```

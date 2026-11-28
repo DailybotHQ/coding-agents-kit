@@ -260,6 +260,98 @@
                 }
               }
             }
+          },
+          "last_known": {
+            "description": "Optional (additive): the account's last stored reading, present only on a row whose status is expired, no_scope, no_login or error and only when the kit's usage cache holds an earlier reading with windows that is at most seven days old. For display: the row is still a problem row (status, the empty windows and the exit code are unchanged), and neither ak pick nor ak capacity reads it. Absence means no reading is on record, not zero usage.",
+            "type": "object",
+            "required": [
+              "read_at",
+              "age_s",
+              "plan",
+              "windows"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "read_at": {
+                "type": "string",
+                "description": "When that reading was taken (ISO-8601 UTC)."
+              },
+              "age_s": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Its age in seconds when ak usage ran."
+              },
+              "plan": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The plan that reading reported."
+              },
+              "windows": {
+                "type": "array",
+                "description": "The windows as read then, each with `reset`.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "label",
+                    "used_pct",
+                    "resets_at",
+                    "window_seconds",
+                    "reset"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Stable machine id: 5h, 7d, 7d-opus, tokens, mcp, ..."
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "used_pct": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "0..100, null when unknown."
+                    },
+                    "resets_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "ISO-8601 UTC, null when unknown."
+                    },
+                    "window_seconds": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "used": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "Optional (additive): the absolute amount used, when the source reports it (Z.AI credits)."
+                    },
+                    "limit": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "Optional (additive): the window's absolute limit, in the same unit as used."
+                    },
+                    "unit": {
+                      "type": "string",
+                      "description": "Optional (additive): what used and limit count (credits, tokens)."
+                    },
+                    "reset": {
+                      "type": "boolean",
+                      "description": "true when this window's reset time had passed when ak usage ran: the window read back then is over, so used_pct is null and used is absent."
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }

@@ -207,6 +207,28 @@ not delay or hide the others.
 | 3 | nothing to report for that filter |
 | ≥ 64 | kit internal error |
 
+### The last known reading
+
+An account that cannot be read now does not go blank. When a row is
+`expired`, `no_scope`, `no_login` or `error` and the [usage cache](#the-usage-cache)
+still holds an earlier reading of that account, at most seven days old, the
+table lists that reading's windows under the status line, dimmed and dated:
+
+```text
+claude · Claude Code
+  @work  -  expired           open ak claude @work once to renew
+            5-hour            reset since   last read 3h 0m ago
+            7-day all models  █▍░░░░░░░░  14%  last read 3h 0m ago
+```
+
+A window whose reset time has passed prints `reset since` and no percentage:
+what was read belongs to a window that is over. `--json` carries the same
+thing as `last_known` on that row (below). It is for reading, not for
+deciding: the row is still a problem row, the exit code is still 1, and
+`ak pick` and `ak capacity` never choose an account or report room from it.
+Showing it makes no request and writes nothing. After seven days, or when no
+reading was ever stored, the row is the status line alone.
+
 ## For programs
 
 `ak usage --json` is a versioned, **additive** surface: `"schema": "usage-v1"`
@@ -228,6 +250,23 @@ Since 0.5.2 the row a bare `ak <cli>` launches by
 other row), and the table shows it as `@work3 (ak claude)`. For
 `AGENTKIT_DEFAULT_PROFILE_<CLI>=pick` it is the portable-login account `ak
 pick` ranks first. See [Profiles](profiles.md#a-default-profile-per-cli).
+
+A row whose status is `expired`, `no_scope`, `no_login` or `error` may carry
+`last_known` (additive; absent when no reading of the last seven days is
+stored — absence is unknown, not zero):
+
+```json
+{"cli": "claude", "profile": "@work", "status": "expired", "windows": [], "plan": null,
+ "error": "the login has expired; open this profile once to renew it",
+ "last_known": {"read_at": "2026-10-10T09:00:00Z", "age_s": 10800, "plan": "max", "windows": [
+   {"id": "5h", "label": "5-hour", "used_pct": null, "resets_at": "2026-10-10T11:14:00Z", "window_seconds": 18000, "reset": true},
+   {"id": "7d", "label": "7-day all models", "used_pct": 13.5, "resets_at": "2026-10-11T10:00:00Z", "window_seconds": 604800, "reset": false}]}}
+```
+
+`read_at` and `age_s` date the reading; each window has the usual keys plus
+`reset`, which is `true` when its reset time had passed (then `used_pct` is
+`null` and `used` is absent). Never read `last_known` as the account's
+current room.
 
 ## Choosing an account
 
@@ -494,7 +533,10 @@ and resets, the plan name and the row status; never a token, key or path —
 in `0600` files, written atomically. `ak capacity` and `ak pick` reuse a
 reading younger than `--max-age` (300 s by default; `0` reads live) and write
 back what they read live. Only vendor readings (`ok`, `rate_limited`) are
-kept; a login problem shows again at once. **`ak usage` is the only command
+kept; a login problem shows again at once, and the reading stored before it
+stays on disk — it is what `ak usage` shows as that row's
+[last known reading](#the-last-known-reading) for up to seven days, and
+nothing else reads a reading that old. **`ak usage` is the only command
 that always reads live**, so checking `ak capacity --self` at every task
 boundary costs at most one vendor request per account every five minutes.
 

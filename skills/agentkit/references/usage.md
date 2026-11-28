@@ -118,6 +118,14 @@ secret.
 Exit: 0 every row `ok` or `unsupported`; 1 a row needs attention; 2 usage
 error; 3 nothing matches the filter.
 
+A row that is `expired`, `no_scope`, `no_login` or `error` may carry
+`last_known`: the account's last stored reading (`read_at`, `age_s`, `plan`,
+`windows`, each window with `reset`), at most seven days old; the table
+prints it under the status line as `last read 3h 0m ago`. Report it to the
+user as what the account looked like then, with its age. Never treat it as
+the account's room now: the row is still a problem row, and `ak pick` and
+`ak capacity` ignore it. The action for the status above does not change.
+
 ## Plan-specific windows
 
 - **Team without a global weekly cap** (Claude Code): only `5h` and

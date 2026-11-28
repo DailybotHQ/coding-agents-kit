@@ -13,6 +13,71 @@ permission posture changes.
 
 ## [Unreleased]
 
+### Added
+
+- **`ak usage` keeps showing an account it cannot read now.** A row that is
+  `expired`, `no_scope`, `no_login` or `error` used to be a status and a hint
+  with nothing else. When the kit's usage cache still holds an earlier
+  reading of that account, at most seven days old, the table now lists that
+  reading's windows under the status line, dimmed and dated (`last read 3h 0m
+  ago`), and `ak usage --json` carries it as the additive `last_known` block
+  (`read_at`, `age_s`, `plan`, `windows`, each window with `reset`). A window
+  whose reset time has passed is marked reset and carries no number. The row
+  is still a problem row: its status, its empty `windows` and the exit code
+  are unchanged, and `ak pick` and `ak capacity` never choose an account or
+  report room from it. Showing it makes no request and writes nothing.
+  Interface stays **1**; `usage-v1` gains one optional key.
+- **`ak ps [--json]`: the sessions that are running, joined to their
+  account.** Every interactive `ak <kind> [@profile]` now leaves one record
+  in the kit's state directory (`sessions/`, one `0600` file per session,
+  best effort — a failed write never changes a launch): the process id and
+  its start time, kind, CLI, provider, profile, directory, launch time,
+  posture and, inside Herdr, the pane id. `ak ps` lists the ones still
+  running, oldest first, and removes the records of those that ended; a
+  session counts as running only while its process id is alive with the
+  recorded start time. Each is joined to its account's capacity from the
+  usage cache alone (verdict, free share, reset, and the reading's age): no
+  vendor is queried and no login is touched. `--json` is the new, separately
+  versioned `sessions-v1` schema. An agent started without `ak`, and a
+  headless `ak run`, have no entry. Interface stays **1**; a launch's argv
+  and environment are unchanged. See [`docs/ps.md`](docs/ps.md).
+- **`ak run --pick`: the run chooses its account, and can fail over.**
+  `ak run <kind> --pick` runs on the account `ak pick <kind>` names (one
+  shared choice). With `--failover N` (0–3) it moves to another account, and
+  with `--fallback KIND,KIND` to another kind, on two triggers only: the
+  attempt never started (exit 3), or it ended with exit 1 or 4 and a fresh
+  reading of that account's usage shows it spent. The agent's words are
+  never matched, and a plain failure or timeout is not retried. After an
+  attempt that started, the run moves only when `--cwd` is a git work tree
+  left exactly as it was; `ak run` never resets or cleans a workspace.
+  `--owner ADDR` holds a lease for each attempt; `--exclude @profile` leaves
+  an account out. With `--pick` the JSON envelope gains `attempts` and
+  `failover`; without it the envelope, the argv each CLI receives and the
+  exit codes are unchanged. Interface stays **1**.
+- **`ak fanout`: N tasks, N lanes, one result.** `ak fanout run --tasks
+  FILE|-` runs each task of a list as its own agent, in its own git worktree
+  on its own new branch (`ak/<run-id>/<task-id>`), on an account `ak pick`
+  chooses, in parallel, and prints one result (`--json`: the new, separately
+  versioned `fanout-v1` schema). Lanes start one at a time so the choice
+  spreads them over the accounts; an exclusive account (Codex) carries one
+  lane at a time. A lane survives a spent account also when the agent had
+  already written: its own worktree is reset to the base and the task runs
+  again, within `--failover`. A bad task list is refused before anything is
+  created. SIGTERM stops every lane and releases the leases (exit 5).
+  `ak fanout ls` lists the runs on record; `ak fanout clean <run-id>`
+  removes a run's worktrees, branches and record, keeps uncommitted work and
+  unmerged commits unless `--discard`, and removes a worktree only when it is
+  provably that run's. It never merges, pushes or rebases. See
+  [`docs/fanout.md`](docs/fanout.md).
+
+### Changed
+
+- The `agentkit-orchestrate` skill and [`docs/orchestration.md`](docs/orchestration.md)
+  teach `ak fanout run` and `ak run --pick --failover` in place of the loop
+  run by hand (pick, worktree, run, discard, re-pick). The rules the commands
+  do not enforce stay the lead's: run the gate in each worktree, merge only
+  what passes, never use an account the user did not offer.
+
 ## [1.5.2] - 2026-11-19
 
 A patch release with no runtime change: `ak` behaves exactly as in 1.5.1, and

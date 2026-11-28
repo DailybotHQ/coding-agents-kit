@@ -165,15 +165,17 @@ for py in ("python3",):
 captured = []
 
 
-def sh(script, cwd=repo):
-    proc = subprocess.run(["bash", "-c", script], cwd=cwd, env=ENV, capture_output=True, text=True, timeout=120)
+def sh(script, cwd=repo, extra=None):
+    proc = subprocess.run(["bash", "-c", script], cwd=cwd, env=dict(ENV, **(extra or {})), capture_output=True, text=True,
+                          timeout=180)
     captured.append(proc.stdout + proc.stderr)
     return proc
 
 
 sh("git init -q && git commit -q --allow-empty -m init")
 blocks = scenario_blocks()
-check("the skill marks the four runnable blocks", sorted(blocks) == ["fanout", "inventory", "pick", "review"], str(sorted(blocks)))
+check("the skill marks the five runnable blocks", sorted(blocks) == ["delegate", "fanout", "inventory", "pick", "review"],
+      str(sorted(blocks)))
 
 # ------------------------------------------------------------- inventory
 
@@ -195,31 +197,57 @@ except Exception:
     chosen = []
 check("inventory: ak pick claude --count 3 --json chooses @work2, @work3, @work1", chosen == ["@work2", "@work3", "@work1"],
       (proc.stdout[:300] + proc.stderr[:300]) if proc else "")
-check("inventory: the accounts it uses in the fan-out are the ones pick chose",
-      all(("@%s" % a) in " ".join(blocks.get("fanout", [])) for a in ("work2", "work3")))
+# ---------------------------------------------------------- one delegate
+
+open(fake_log, "w").close()
+proc = sh("\n".join(blocks.get("delegate", [])))
+check("delegate: the block runs to the end (exit 0)", proc.returncode == 0, proc.stderr[-300:])
+try:
+    env = json.load(open(os.path.join(repo, "api.json")))
+except Exception as exc:
+    env = {"error": str(exc)}
+check("delegate: one ak run envelope with exit 0", env.get("exit") == 0 and env.get("interface") == 1, str(env)[:200])
+check("delegate: ak run --pick ran it on the account ak pick names first (@work2)",
+      env.get("profile") == chosen[0] == "@work2" and [a["profile"] for a in env.get("attempts", [])] == ["@work2"], str(env)[:300])
+check("delegate: it ran in the worktree it was given (wt-api)",
+      os.path.realpath(env.get("cwd", "")) == os.path.realpath(os.path.join(work, "wt-api")), env.get("cwd", ""))
+check("delegate: nothing moved, so failover is null", env.get("failover", "missing") is None, str(env.get("failover", "missing")))
 
 # ---------------------------------------------------------------- fan-out
 
 open(fake_log, "w").close()
-proc = sh("\n".join(blocks.get("fanout", [])))
+# FAKE_SLEEP keeps the first lane running (its account leased) while the second lane picks.
+proc = sh("\n".join(blocks.get("fanout", [])), extra={"FAKE_SLEEP": "1"})
 check("fanout: the block runs to the end (exit 0)", proc.returncode == 0, proc.stderr[-300:])
-results = {}
-for lane in ("api", "ui"):
-    try:
-        results[lane] = json.load(open(os.path.join(repo, "%s.json" % lane)))
-    except Exception as exc:
-        results[lane] = {"error": str(exc)}
-for lane, wt, prof in (("api", "wt-api", "work2"), ("ui", "wt-ui", "work3")):
-    env = results[lane]
-    check("fanout: the %s lane returned one ak run envelope with exit 0" % lane, env.get("exit") == 0 and env.get("interface") == 1, str(env)[:200])
-    check("fanout: the %s lane ran in its own worktree (%s)" % (lane, wt),
-          os.path.realpath(env.get("cwd", "")) == os.path.realpath(os.path.join(work, wt)), env.get("cwd", ""))
-    check("fanout: the %s lane ran on its own account (@%s)" % (lane, prof), env.get("profile") == "@%s" % prof, str(env.get("profile")))
+try:
+    fan = json.load(open(os.path.join(repo, "fanout.json")))
+except Exception as exc:
+    fan = {"error": str(exc), "lanes": []}
+schema_proc = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "py", "schema_check.py"),
+                              os.path.join(ROOT, "docs", "schema", "fanout-v1.json"), os.path.join(repo, "fanout.json")],
+                             capture_output=True, text=True)
+check("fanout: one fanout-v1 result", schema_proc.stdout.strip() == "valid", schema_proc.stdout[:300])
+lanes = {lane["id"]: lane for lane in fan.get("lanes", [])}
+check("fanout: one lane per task of the list (api, ui), each exit 0", sorted(lanes) == ["api", "ui"]
+      and all(lane["exit"] == 0 for lane in lanes.values()), str(fan)[:300])
+check("fanout: the lanes ran on two different accounts, the ones ak pick ranks first",
+      sorted(lane["profile"] for lane in lanes.values()) == sorted(chosen[:2]), str([l.get("profile") for l in lanes.values()]))
+for name, lane in sorted(lanes.items()):
+    check("fanout: the %s lane has its own worktree on its own branch ak/<run>/%s" % (name, name),
+          lane["branch"] == "ak/%s/%s" % (fan.get("run_id"), name) and os.path.isdir(lane["worktree"])
+          and sh("git -C '%s' rev-parse --abbrev-ref HEAD" % lane["worktree"]).stdout.strip() == lane["branch"], str(lane)[:200])
 log = open(fake_log).read()
-check("fanout: each delegate saw its own profile directory",
-      "CLAUDE_CONFIG_DIR=%s" % os.path.join(profiles, "claude", "work2") in log
-      and "CLAUDE_CONFIG_DIR=%s" % os.path.join(profiles, "claude", "work3") in log, log[:300])
-check("fanout: two worktrees on two lane branches", sh("git worktree list").stdout.count("[lane/") == 2, sh("git worktree list").stdout)
+check("fanout: each delegate ran inside its own worktree and saw its own profile directory",
+      all("CWD=%s" % os.path.realpath(lane["worktree"]) in log or "CWD=%s" % lane["worktree"] in log for lane in lanes.values())
+      and all("CLAUDE_CONFIG_DIR=%s" % os.path.join(profiles, "claude", lane["profile"][1:]) in log for lane in lanes.values()),
+      log[:300])
+check("fanout: nothing was merged into the lead's branch and no lease is left",
+      sh("git log --oneline").stdout.count("\n") == 1 and sh("ak lease ls").stdout.strip() == "no active lease",
+      sh("git log --oneline").stdout + sh("ak lease ls").stdout)
+proc = sh("ak fanout clean %s" % fan.get("run_id"))
+check("fanout: ak fanout clean removes the run's worktrees and branches (the fake agents left nothing to keep)",
+      proc.returncode == 0 and not any(os.path.exists(lane["worktree"]) for lane in lanes.values())
+      and "ak/%s/" % fan.get("run_id") not in sh("git branch --list 'ak/*'").stdout, proc.stdout + proc.stderr)
 
 # ------------------------------------------------------------------- pick
 
@@ -246,11 +274,20 @@ check("review: the reviewer is another vendor on the account pick chose (codex @
 
 os.remove(os.path.join(profiles, "claude", "work2", ".claude.json"))        # @work2 is no longer logged in
 proc = sh('ak run claude @work2 --cwd ../wt-api --output-format json -- "retry the API lane"')
-check("failover: a delegate on an account that is not logged in exits 3", proc.returncode == 3, str(proc.returncode))
+check("failover: a delegate pinned to an account that is not logged in exits 3", proc.returncode == 3, str(proc.returncode))
+delegate_line = [l for l in blocks.get("delegate", []) if l.startswith("ak run")]
+proc = sh(delegate_line[0]) if delegate_line else None
+try:
+    env = json.load(open(os.path.join(repo, "api.json")))
+except Exception as exc:
+    env = {"error": str(exc)}
+check("failover: the taught ak run --pick --failover 1 moves from the account that is not ready to the next one",
+      proc is not None and proc.returncode == 0
+      and [[a["profile"], a["exit"], a["reason"]] for a in env.get("attempts", [])] == [["@work2", 3, "not ready"], ["@work3", 0, None]]
+      and env.get("profile") == "@work3", str(env)[:400])
 proc = sh("ak pick claude --exclude @work2")
-check("failover: re-picking with --exclude moves the lane to @work3", proc.returncode == 0 and proc.stdout.startswith("claude @work3"), proc.stdout)
-check("failover: the documented worktree discard works",
-      sh("git -C ../wt-api reset -q --hard && git worktree remove ../wt-api && git worktree add -q ../wt-api lane/api").returncode == 0, "")
+check("failover: by hand, re-picking with --exclude names the same next account (@work3)",
+      proc.returncode == 0 and proc.stdout.startswith("claude @work3"), proc.stdout)
 
 # ----------------------------------------------------- nothing qualifies
 

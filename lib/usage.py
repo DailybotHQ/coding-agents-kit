@@ -56,6 +56,8 @@ Quota and usage of each account the kit can see (read-only; no token is printed,
 refreshed or written). The sources are vendor-internal and unofficial.
 The table fits the terminal: accounts without a readable quota are folded into
 one n/d line and long notes are shortened; -v lists every row with its full note.
+An account that cannot be read now (expired, rejected, no login, error) keeps
+showing its last stored reading, dated ("last read 3h ago"), for up to 7 days.
 """
 
 
@@ -1184,6 +1186,76 @@ def _bar(pct, utf8):
     return bar + "░" * (BAR_CELLS - len(bar))
 
 
+# A problem row keeps showing what was last read. Display only: the block is
+# attached by `ak usage` after the live read, never cached, and neither
+# ak pick nor ak capacity sees it (they read rows through fetch_cached).
+LAST_KNOWN_STATUSES = ("expired", "no_scope", "no_login", "error")
+
+
+def last_known(env, result, now):
+    """The account's last stored reading for a row that could not be read
+    now: {read_at, age_s, plan, windows} or None. A window whose reset time
+    has passed is marked `reset` and its numbers are dropped (they describe
+    a window that is over). No request, nothing written."""
+    if result["status"] not in LAST_KNOWN_STATUSES:
+        return None
+    row, age = state.cache_last(env, result["cli"], result["profile"], now)
+    if row is None or not row["windows"]:
+        return None
+    windows = []
+    for win in row["windows"]:
+        win = _stored_window(win, now)
+        if win is None:             # a file on disk: one malformed window and nothing of it is shown
+            return None
+        windows.append(win)
+    plan = row.get("plan")
+    return {"read_at": iso_utc(int(now) - age), "age_s": age, "plan": plan if isinstance(plan, str) else None,
+            "windows": windows}
+
+
+def _stored_window(win, now):
+    """A window read back from the cache file, checked before it is shown
+    (the file may be damaged or hand-edited), with `reset`; None when it is
+    not a usage-v1 window."""
+    def number(value, optional=True):
+        return (value is None and optional) or (isinstance(value, (int, float)) and not isinstance(value, bool))
+
+    if not isinstance(win.get("id"), str) or not isinstance(win.get("label"), str):
+        return None
+    if set(("used_pct", "resets_at", "window_seconds")) - set(win) or not number(win["used_pct"]):
+        return None
+    seconds = win["window_seconds"]
+    if seconds is not None and (not isinstance(seconds, int) or isinstance(seconds, bool)):
+        return None
+    if any(key in win and not number(win[key], optional=False) for key in ("used", "limit")):
+        return None
+    if "unit" in win and not isinstance(win["unit"], str):
+        return None
+    over = False
+    if win["resets_at"] is not None:
+        try:
+            over = isinstance(win["resets_at"], str) and epoch_of(win["resets_at"]) <= now
+        except (ValueError, OverflowError):
+            return None
+        if not isinstance(win["resets_at"], str):
+            return None
+    win = dict(win, reset=over)
+    if over:
+        win["used_pct"] = None
+        win.pop("used", None)
+    return win
+
+
+def _ago(seconds):
+    days, rem = divmod(int(seconds), 86400)
+    hours, rem = divmod(rem, 3600)
+    if days:
+        return "%dd %dh ago" % (days, hours)
+    if hours:
+        return "%dh %dm ago" % (hours, rem // 60)
+    return "%dm ago" % max(rem // 60, 1)
+
+
 STATUS_LABELS = {"expired": "expired", "no_login": "no login", "no_scope": "no access",
                  "rate_limited": "rate limited", "error": "error"}
 NOTE_MIN = 16         # a note is never squeezed below this many characters
@@ -1258,6 +1330,15 @@ def render_table(results, platform, color, now, verbose=False, names=None):
         else:
             label = STATUS_LABELS.get(r["status"], r["status"])
             lines.append((base + [_paint(label, "31" if r["status"] == "error" else "33", color)], _note(r, verbose)))
+            known = r.get("last_known")
+            for w in (known["windows"] if known else ()):
+                # The last reading, dimmed and dated: never mistaken for now.
+                pct = w["used_pct"]
+                if w["reset"]:
+                    used = "reset since"
+                else:
+                    used = "-" if pct is None else "%s %3d%%" % (_bar(pct, utf8), round(pct))
+                lines.append((["", "", w["label"], _paint(used, "2", color)], "last read " + _ago(known["age_s"])))
     # Blocks whose quota can be read come first, the rest (every account
     # n/d or not logged in) after; each part keeps the kit order. Table only.
     groups.sort(key=lambda g: g[0] not in measurable)
@@ -1401,6 +1482,10 @@ def main(model, args, env, now=None, stdout=None, platform=None):
     for result in results:          # always live; refreshes what ak capacity / ak pick read
         state.cache_put(env, result, now)
     results = mark_defaults(model, results, env)
+    for result in results:          # a row that could not be read keeps showing its last reading (display only)
+        known = last_known(env, result, now)
+        if known:
+            result["last_known"] = known
     for result in results:          # advisory: sums of this account's observed run samples (absent when none)
         advisory = state.tokens_get(env, result["cli"], result["profile"])
         if advisory:

@@ -147,6 +147,34 @@ profile and its headroom, nothing else.
   (no read-modify-write, safe under concurrent runs), pruned past the newest
   5000 per account. Read only by `ak usage` for its `advisory` block, which
   never reaches the usage cache, `ak capacity` or `ak pick`.
+- **Last known reading:** for a row it cannot read now (`expired`,
+  `no_scope`, `no_login`, `error`), `ak usage` shows the reading already in
+  the usage cache when it is at most seven days old (`last_known`). It is
+  read from the kit's own file: no request, no login touched, nothing
+  written, and it holds usage numbers only. `ak capacity` and `ak pick`
+  never read a reading that old, so no account is chosen on it.
+- **Session records** (`<state>/sessions/`, `0600` files in a `0700`
+  directory): written by an interactive launch, read and pruned by `ak ps`.
+  They hold names, a directory, times, a process id and the host's name — never a key, a
+  token, a session id, an account identity or the CLI's environment. `ak ps`
+  joins them to the usage cache only: it makes no request, refreshes no
+  login and writes nothing but the removal of ended records. The pane id is
+  taken from `HERDR_PANE_ID` only when `HERDR_ENV=1` and only when it has
+  the form of one.
+- **Fan-out** (`ak fanout`, `<state>/fanout/<run-id>/`: `run.json` and one
+  transcript per lane, `0600`): each lane is one `ak run` child started with
+  an argv list (the prompt is one argument after `--`; no shell), in a git
+  worktree of its own, so no lane writes into the repository it was started
+  from. The task list is validated in full before anything is created. The
+  kit removes a worktree in two places only — a lane's reset after a spent
+  account, and `ak fanout clean` — and only when the path is in the run's
+  record, has the place and name the run gives its lanes, is a linked
+  worktree of the recorded repository and is its own git top level; the
+  branch it deletes is computed from the run and the lane, never read from
+  the record. A branch that holds commits is never reset, and is deleted
+  only with `--discard`. It never merges, pushes or rebases. A lane's
+  transcript holds whatever its CLI printed: treat the log files like the
+  CLI's own session files.
 - **Accounts:** work moves only among the accounts you declared for the work,
   within each vendor's terms; no agent creates an account, renews a login or
   spends a Codex reset.
@@ -231,10 +259,11 @@ paths.
 | `~/.config/agentkit/env` (`AGENTKIT_ENV`) | your keys and settings (created once, never overwritten) | 600 |
 | `~/.config/agentkit/aliases.json` | alias definitions | 600 |
 | your shell rc | one guarded block (PATH + aliases) | unchanged |
-| `~/.local/state/agentkit/` (`AGENTKIT_STATE_DIR`) | `usage-cache/<cli>@<profile>.json` (usage numbers only), `leases/leases.json`, `launches.json` (per working directory: the kind, profile and posture of the last interactive launch, for `ak last`) | dirs 700, files 600 |
+| `~/.local/state/agentkit/` (`AGENTKIT_STATE_DIR`) | `usage-cache/<cli>@<profile>.json` (usage numbers only), `leases/leases.json`, `fanout/<run-id>/` (a fan-out run's record and its lanes' transcripts and, by default, their worktrees), `launches.json` (per working directory: the kind, profile and posture of the last interactive launch, for `ak last`), `sessions/<pid>-<time>.json` (one per running interactive session, for `ak ps`: process id and start time, kind, CLI, provider, profile, directory, time, posture, Herdr pane id; removed when the session has ended) | dirs 700, files 600 |
 | a CLI's own config | Codex overlay `<provider>.config.toml`, one provider in OpenCode's `opencode.json` / Pi's `models.json` — only when you launch that provider kind, inside the profile when one is used; one-time `.agentkit.bak` before the first change | 600 for files it creates |
 
 `ak usage`, `ak pick` and `ak capacity` write nothing but the usage cache;
+`ak ps` only removes the records of sessions that have ended;
 `ak lease` writes only the lease store. Neither do `ak setup probe`, `verify` and
 `docker` (stdout only); `docker --out FILE` creates one new file, mode 644.
 

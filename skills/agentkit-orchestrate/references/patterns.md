@@ -49,16 +49,29 @@ all at or near 0% with different reset times (Fable resets: `@work1` in
 ## Fan-out
 
 ```bash
-ak pick claude --count 2 --json
-git worktree add ../wt-parser -b lane/parser
-git worktree add ../wt-docs -b lane/docs
-ak run claude @work2 --cwd ../wt-parser --timeout 1800 --output-format json -- 'Refactor the parser in this worktree; keep its tests green; commit.' > parser.json &
-ak run claude @work3 --cwd ../wt-docs --timeout 1800 --output-format json -- 'Update the docs for the parser change in this worktree; commit.' > docs.json &
-wait
+cat > tasks.json <<'EOF'
+{"tasks": [
+  {"id": "parser", "prompt": "Refactor the parser in this worktree; keep its tests green; commit."},
+  {"id": "docs", "prompt": "Update the docs for the parser change in this worktree; commit."}
+]}
+EOF
+ak fanout run --tasks tasks.json --kind claude --timeout 1800 --json > fanout.json
 ```
 
-Then, per lane: read the JSON, run the repository's gate in the worktree,
-merge the lane branch only if it passes, `git worktree remove` the worktree.
+The command creates a worktree and a branch per task, picks and leases an
+account per lane, runs them in parallel and waits. Per lane, read its entry
+in `fanout.json`, run the repository's gate in its `worktree`, and merge its
+`branch` only if it passes. Then `ak fanout clean <run-id>`: it keeps a lane
+that still holds uncommitted or unmerged work and names it.
+
+Useful options: `--max-parallel N` (fewer lanes at once), `--fallback codex`
+(a lane may use another kind when the first has no account left), `--base
+REF` (the commit every lane starts from), `--failover N` (further attempts a
+lane may make on another account; default 1), `--ask` (every lane opts out
+of autonomy). A task may name its own `kind`.
+
+By hand, for a reviewer or a pipeline step that must run in a worktree that
+already exists, it is still one `ak run` per step (below).
 
 ## Second opinion
 
@@ -87,14 +100,21 @@ ak run codex @work3 --cwd ../wt-impl --output-format json -- 'Review this worktr
 
 ## Failover in practice
 
-1. A lane returns exit 3, a limit message, or exit 4.
-2. Check `git -C ../wt-parser rev-parse --show-toplevel` is the lane, not the
-   main checkout. Remove its worktree and branch (`git -C ../wt-parser reset --hard`,
-   `git worktree remove ../wt-parser`, `git branch -D lane/parser`) — only
-   the ones you created.
-3. Re-pick without that account: `ak pick claude --exclude @work2`.
-4. Recreate the worktree and run once more. A second failure stops the lane;
-   tell the user what happened and which account needs attention.
+`ak` does the moving; you read what happened.
+
+1. Look at the lane's `attempts` (in `fanout.json`, or in the envelope of an
+   `ak run` started with `--pick`): one entry per attempt, with the account, the exit code
+   and `reason` — `not ready` or `account spent` — for each one it moved on
+   from.
+2. A lane that still failed: `exit` 1 with one attempt is the task's own
+   failure; `failover` `limit reached` means the attempts are used up;
+   `no account left` means the pool is spent — tell the user the soonest
+   reset (`ak pick <kind>` names it).
+3. Only `ak fanout` starts a lane over after the agent wrote files: it
+   removes and re-creates that lane's own worktree. An `ak run` with `--pick` alone
+   stops with `cwd changed` and leaves the workspace as it is.
+4. A second failure stops the piece; tell the user what happened and which
+   account needs attention. Never switch to an account they did not offer.
 
 ## Spend report
 
