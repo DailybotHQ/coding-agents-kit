@@ -158,7 +158,7 @@ profile and its headroom, nothing else.
   worktree of the recorded repository and is its own git top level; the
   branch it deletes is computed from the run and the lane, never read from
   the record. A branch that holds commits is never reset, and is deleted
-  only with `--force`. It never merges, pushes or rebases. A lane's
+  only with `--discard`. It never merges, pushes or rebases. A lane's
   transcript holds whatever its CLI printed: treat the log files like the
   CLI's own session files.
 - **Accounts:** work moves only among the accounts you declared for the work,

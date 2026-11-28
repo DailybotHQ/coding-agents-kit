@@ -316,13 +316,13 @@ sys.exit(1)' "${ROOT}/lib"
   run="$(json_get "${BOX}/out" 'd["run_id"]')"; wt="$(json_get "${BOX}/out" 'd["lanes"][0]["worktree"]')"
   out="$(ak -- fanout clean "${run}")"; status=$?
   expect_eq "fanout clean: uncommitted work in a lane is kept (exit 1)" "${status}:$(test -f "${wt}/work-in-progress.txt" && echo there)" "1:there"
-  expect_has "fanout clean: ... and named, with how to remove it" "${out}" "has uncommitted changes (--force removes it)"
+  expect_has "fanout clean: ... and named, with how to remove it" "${out}" "has uncommitted changes (--discard removes it)"
   fanout_git "${wt}" add work-in-progress.txt >/dev/null; fanout_git "${wt}" commit -q -m "lane work" >/dev/null
   out="$(ak -- fanout clean "${run}")"; status=$?
   expect_eq "fanout clean: committed work in a lane is kept too (exit 1)" "${status}" 1
   expect_has "fanout clean: ... naming the branch and its commits" "${out}" "branch ak/${run}/keepme holds 1 commit not on the base"
-  out="$(ak -- fanout clean "${run}" --force)"; status=$?
-  expect_eq "fanout clean: --force removes it" "${status}:$(test -e "${wt}" || echo gone)" "0:gone"
+  out="$(ak -- fanout clean "${run}" --discard)"; status=$?
+  expect_eq "fanout clean: --discard removes it" "${status}:$(test -e "${wt}" || echo gone)" "0:gone"
   ak_split -- fanout clean "${run}"; status=$?
   expect_eq "fanout clean: a run that is not on record is exit 3" "${status}" 3
   ak_split -- fanout clean; status=$?

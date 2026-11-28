@@ -93,7 +93,7 @@ The same CLIs, routed to another model provider with one key per account:
 | **Several accounts** | `ak claude @work`, `ak codex @client-x`: each profile has its own login, sessions, settings and keys, side by side. |
 | **Quota of every account** | `ak usage` (or `ak status`) lists every account of every CLI in one table, `ak pick` names the one with the most room, `ak capacity` judges one. |
 | **Headless runs** | `ak run` runs any kind non-interactively and returns one JSON result — the transport other tools and agents use. |
-| **Agents launching agents** | `ak pick --count N`, leases and the `agentkit-orchestrate` skill spread lanes over accounts and vendors. |
+| **Agents launching agents** | `ak run --pick --failover` chooses the account and moves on when it is spent; `ak fanout run` runs a list of tasks in parallel, each in its own git worktree on its own account; the `agentkit-orchestrate` skill teaches both. |
 | **Autonomy by default** | each CLI's own autonomy flag on every launch, with an opt-out that always wins: `--ask` or `AGENTKIT_PERMISSIONS=ask`. Meant for disposable or sandboxed environments. |
 | **Keys stay in one file** | `~/.config/agentkit/env` (mode 600); no key lands in a config file, a log or an output. |
 | **Set up by an agent** | the `agentkit-setup` skill and the read-only `ak setup probe \| verify \| docker` install and repair the kit on any host or container. |
@@ -262,7 +262,8 @@ the threat model is [docs/SECURITY.md](docs/SECURITY.md).
 - [Accounts](docs/accounts.md) — the account model: per-CLI table, lifecycle, keys, macOS and Windows, troubleshooting
 - [Profiles](docs/profiles.md) — accounts per CLI, keys per profile, Herdr hooks
 - [Permissions](docs/permissions.md) — autonomy by default, the `--ask` opt-out, the `classic` and `providers` aliases
-- [`ak run`](docs/run.md) — the headless contract, exit codes, the JSON envelope
+- [`ak run`](docs/run.md) — the headless contract, exit codes, the JSON envelope; `--pick` and `--failover`
+- [`ak fanout`](docs/fanout.md) — N tasks in N git worktrees over your accounts, one result ([schema](docs/schema/fanout-v1.json))
 - [Set up on any machine or container](docs/setup.md) — `ak setup`, the `agentkit-setup` skill, container recipes
 - [`ak usage`, `ak pick`, `ak capacity` and `ak lease`](docs/usage.md) — quota per account, reading the table, choosing an account, one account's room, the usage cache, leases ([usage-v1](docs/schema/usage-v1.json), [pick-v1](docs/schema/pick-v1.json), [capacity-v1](docs/schema/capacity-v1.json), [leases-v1](docs/schema/leases-v1.json))
 - [Orchestration](docs/orchestration.md) — several agents over several accounts: worktrees, failover, Herdr, Deep Work Plans

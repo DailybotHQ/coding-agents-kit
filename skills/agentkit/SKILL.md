@@ -75,6 +75,18 @@ Grammar: `ak <kind> [@profile] [--ask | --auto] [--trust-cwd] [-c | --continue |
 Only a first `@name` is a profile; `@default` is the CLI's own home.
 Inside a Herdr pane, a launch makes Herdr restore it as `ak <kind> @<profile> --resume <id>` after a restart (`AGENTKIT_HERDR_RESUME=0` turns it off). In any terminal, `ak last` relaunches the last `ak <kind> @<profile>` of this directory with `-c` (`ak last -r`: picker; `ak last ls`: the record).
 
+## Headless runs that choose their account
+
+`ak run <kind> --pick -- '<prompt>'` runs on the account `ak pick` names;
+`--failover N` moves it to another account when the first never started or
+is spent (a fresh reading decides, not the agent's words), `--fallback
+KIND,KIND` adds kinds, `--owner ADDR` leases the account meanwhile. With
+`--output-format json` the envelope gains `attempts` and `failover`
+([docs/run.md](https://github.com/DailybotHQ/coding-agents-kit/blob/main/docs/run.md)).
+Several tasks at once, each in its own git worktree: `ak fanout run --tasks
+tasks.json --kind <kind> --json` — the `agentkit-orchestrate` skill
+(`ak --skill orchestrate`) teaches it.
+
 ## Accounts (profiles)
 
 An account is one CLI × one profile: `@default` is the CLI's own home,

@@ -5,7 +5,7 @@ ak fanout run --tasks FILE|- [--kind KIND] [--fallback KIND,KIND] [--base REF]
               [--max-parallel N] [--failover N] [--timeout SECONDS] [--owner ADDR]
               [--worktrees DIR] [--ask] [--trust-cwd] [--json]
 ak fanout ls
-ak fanout clean <run-id> [--force]
+ak fanout clean <run-id> [--discard]
 ```
 
 `ak fanout run` takes a list of tasks and runs each one as its own agent, in
@@ -161,7 +161,7 @@ work.
 ## Cleaning up: `ak fanout clean`
 
 ```
-ak fanout clean <run-id> [--force]
+ak fanout clean <run-id> [--discard]
 ```
 
 Removes a run's worktrees, its branches and, when every lane is gone, its
@@ -171,13 +171,13 @@ It is careful in two ways.
 
 **It keeps your work.** A worktree with uncommitted changes is kept, and so
 is a branch with commits that are not on the base. Each one is named, the
-record stays, and the exit code is 1. `--force` removes them — that discards
+record stays, and the exit code is 1. `--discard` removes them — that discards
 the uncommitted changes and deletes the branch with its commits.
 
 ```text
 $ ak fanout clean 20261201-101500-3fa2
 removed  docs             ak/20261201-101500-3fa2/docs
-kept     auth             branch ak/20261201-101500-3fa2/auth holds 1 commit not on the base (--force deletes it)
+kept     auth             branch ak/20261201-101500-3fa2/auth holds 1 commit not on the base (--discard deletes it)
 run 20261201-101500-3fa2: 1 lane kept; its record stays
 ```
 
@@ -188,7 +188,7 @@ git lists it as a linked worktree of the recorded repository; and it is its
 own git top level. The branch it deletes is always `ak/<run-id>/<task-id>`,
 computed, never read from the record. A record that was edited to name
 anything else — another directory, the repository, another run's worktree —
-makes that lane *kept*, with or without `--force`. A run that is still
+makes that lane *kept*, with or without `--discard`. A run that is still
 running is left alone.
 
 | Exit | Meaning |

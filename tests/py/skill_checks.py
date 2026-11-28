@@ -105,7 +105,7 @@ if ORCH:
 
 # --- every taught `ak` command is valid grammar --------------------------------
 verbs = {"run", "env", "doctor", "usage", "pick", "capacity", "lease", "setup", "profiles", "alias", "install", "--skill", "--version",
-         "--help"}
+         "--help", "fanout", "ps", "last"}
 commands = []
 # A fence with any info string opens a block; only bash, sh and bare blocks hold commands (a closing fence of a
 # ```text block must never be taken for an opening one).
@@ -271,5 +271,32 @@ if ORCH:
     check("the skill has a Capacity-aware lanes section (capacity --self at task boundaries, leases, handoff)",
           "## Capacity-aware lanes" in text and "ak capacity --self" in text and "ak lease" in text and "handoff" in text.lower())
     check("one writer per path is a rule", "one writer per path" in text.lower())
-    check("every fenced example the scenarios run is marked (# test: inventory, fanout, pick, review)",
-          all("# test: %s" % t in text for t in ("inventory", "fanout", "pick", "review")))
+    check("every fenced example the scenarios run is marked (# test: inventory, fanout, delegate, pick, review)",
+          all("# test: %s" % t in text for t in ("inventory", "fanout", "delegate", "pick", "review")))
+    import fanout as fanoutmod  # noqa: E402
+    fan_lines = [c for c in commands if c.split()[:3] == ["ak", "fanout", "run"] and len(c.split()) > 3
+                 and "<" not in c and "[" not in c]       # a bare mention or the grammar line is not a command
+    fan_bad = []
+    for cmd in fan_lines:
+        try:
+            fanoutmod.parse_run(cmd.split(">", 1)[0].split()[3:])
+        except Exception as exc:  # AkError carries the grammar complaint
+            fan_bad.append((cmd, str(exc)[:60]))
+    check("every ak fanout run line parses with the real grammar (%d checked)" % len(fan_lines), fan_lines and not fan_bad, str(fan_bad))
+    picked = [c for c in run_lines if "--pick" in c]
+    pick_run_bad = []
+    for cmd in picked:
+        words = cmd.split(">", 1)[0].split()
+        head = words[2:words.index("--")] if "--" in words else words[2:]
+        try:
+            runmod.parse(head + ["--", "x"], {})
+        except Exception as exc:
+            pick_run_bad.append((cmd, str(exc)[:60]))
+    check("every ak run --pick line parses with the real grammar (%d checked)" % len(picked), picked and not pick_run_bad, str(pick_run_bad))
+    check("the skill teaches the fan-out as one command and the single delegate as ak run --pick --failover",
+          "ak fanout run --tasks" in text and "--pick --failover" in text)
+    check("the skill keeps the rules the commands do not enforce (the gate in each worktree, merge what passes, the offered accounts)",
+          "never merges" in text and "repository's own gate" in text and "Never switch to an account the user did not offer" in text)
+    check("ak fanout clean --discard is the user's decision", "only on the user's word" in text and "without the user's word" in text)
+    check("no autonomy flag is spelled in the skill (E006)",
+          not re.search(r"--dangerously|--yolo|bypass-?permissions\b(?! acknowledgement)|--full-auto", text))

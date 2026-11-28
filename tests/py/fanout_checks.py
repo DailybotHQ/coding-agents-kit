@@ -86,9 +86,9 @@ def rewrite(directory, change):
     state.write_json(path, doc)
 
 
-def clean(run_id, force=False):
+def clean(run_id, discard=False):
     try:
-        return fanout.clean(ENV, run_id, force)
+        return fanout.clean(ENV, run_id, discard)
     except AkError as exc:
         return exc.code, [str(exc)]
 
@@ -193,8 +193,8 @@ check("fanout clean: ... while the clean lane of the same run is removed, worktr
 check("fanout clean: ... and the record stays while a lane is kept", os.path.isfile(os.path.join(dir_a, "run.json")))
 check("fanout clean: another run's worktree and branch are untouched",
       os.path.isdir(foreign["lanes"][0]["worktree"]) and branches(OTHER) == ["ak/20260101-000000-bbbb/one"], str(branches(OTHER)))
-code, lines = clean(RUN_A, force=True)
-check("fanout clean: --force removes the lane with commits, its branch and then the record",
+code, lines = clean(RUN_A, discard=True)
+check("fanout clean: --discard removes the lane with commits, its branch and then the record",
       code == 0 and not os.path.exists(lane["worktree"]) and branches(REPO) == [] and not os.path.exists(dir_a),
       "%s %s %s" % (code, lines, branches(REPO)))
 check("fanout clean: the repository itself is as it was", g(REPO, "rev-parse", "HEAD")[1] == BASE
@@ -208,8 +208,8 @@ code, lines = clean(RUN_D)
 check("fanout clean: a worktree with uncommitted changes is kept and named (exit 1)",
       code == 1 and any("kept" in line and "dirty" in line and "uncommitted" in line for line in lines)
       and os.path.isfile(os.path.join(doc_d["lanes"][0]["worktree"], "uncommitted.txt")), "%s %s" % (code, lines))
-code, lines = clean(RUN_D, force=True)
-check("fanout clean: --force removes it", code == 0 and not os.path.exists(dir_d) and branches(REPO) == [], "%s %s" % (code, lines))
+code, lines = clean(RUN_D, discard=True)
+check("fanout clean: --discard removes it", code == 0 and not os.path.exists(dir_d) and branches(REPO) == [], "%s %s" % (code, lines))
 
 # a tampered record never reaches outside the run
 RUN_T = "20260101-000000-eeee"
@@ -221,23 +221,23 @@ with open(os.path.join(precious, "keep.txt"), "w") as handle:
 for label, target in (("a directory outside the run", precious), ("the repository itself", REPO),
                       ("another run's worktree", foreign["lanes"][0]["worktree"])):
     rewrite(dir_t, lambda doc, target=target: doc["lanes"][0].update(worktree=target))
-    code, lines = clean(RUN_T, force=True)
-    check("fanout clean: a record rewritten to name %s is refused for that lane, even with --force" % label,
+    code, lines = clean(RUN_T, discard=True)
+    check("fanout clean: a record rewritten to name %s is refused for that lane, even with --discard" % label,
           code == 1 and any(line.startswith("kept") and "one" in line for line in lines) and os.path.exists(target),
           "%s %s" % (code, lines))
 # The case git itself would not stop: a worktree of the SAME repository that belongs to another run.
 RUN_V = "20260101-000000-1234"
 dir_v, doc_v = new_run(REPO, BASE, RUN_V, ["one"])
 rewrite(dir_t, lambda doc: doc["lanes"][0].update(worktree=doc_v["lanes"][0]["worktree"]))
-code, lines = clean(RUN_T, force=True)
-check("fanout clean: a record rewritten to name another run's worktree in the same repository is refused, even with --force",
+code, lines = clean(RUN_T, discard=True)
+check("fanout clean: a record rewritten to name another run's worktree in the same repository is refused, even with --discard",
       code == 1 and any(line.startswith("kept") and "is not where this run puts a lane" in line for line in lines)
       and os.path.isdir(doc_v["lanes"][0]["worktree"]) and "ak/%s/one" % RUN_V in branches(REPO), "%s %s" % (code, lines))
 side = os.path.join(TMP, "side2", RUN_T, "one")
 os.makedirs(side)
 g(side, "init", "-q", ".")
 rewrite(dir_t, lambda doc: doc["lanes"][0].update(worktree=side))
-code, lines = clean(RUN_T, force=True)
+code, lines = clean(RUN_T, discard=True)
 check("fanout clean: ... and so is a separate repository sitting at a lane-shaped path",
       code == 1 and any(line.startswith("kept") and "not a worktree of" in line for line in lines) and os.path.isdir(side),
       "%s %s" % (code, lines))
@@ -247,15 +247,15 @@ check("fanout clean: ... the directory outside the run keeps its file, the repos
       and os.path.isfile(os.path.join(REPO, "README")) and os.path.isdir(foreign["lanes"][0]["worktree"]))
 rewrite(dir_t, lambda doc: doc["lanes"][0].update(branch="main", worktree=doc_t["lanes"][0]["worktree"]))
 main_before = g(REPO, "rev-parse", "--abbrev-ref", "HEAD")[1]
-code, lines = clean(RUN_T, force=True)
+code, lines = clean(RUN_T, discard=True)
 check("fanout clean: the branch it deletes is derived from the run and the lane, never read from the record",
       code == 0 and g(REPO, "rev-parse", "--verify", "-q", main_before)[0] == 0 and branches(REPO) == [], "%s %s" % (code, lines))
 
 # runs it must not touch at all
 RUN_R = "20260101-000000-ffff"
 dir_r, doc_r = new_run(REPO, BASE, RUN_R, ["one"], status="running")
-code, lines = clean(RUN_R, force=True)
-check("fanout clean: a run that is still running is left alone, even with --force",
+code, lines = clean(RUN_R, discard=True)
+check("fanout clean: a run that is still running is left alone, even with --discard",
       code == 1 and "still running" in lines[0] and os.path.isdir(doc_r["lanes"][0]["worktree"]), "%s %s" % (code, lines))
 rewrite(dir_r, lambda doc: doc.update(pid=2 ** 22 + 12345))
 check("fanout ls: a run recorded as running whose process is gone shows as interrupted",
@@ -268,7 +268,7 @@ check("fanout clean: something that is not a run id is a usage error (exit 2)",
 with open(os.path.join(fanout.root(ENV), "20260101-000000-bbbb", "run.json"), "w") as handle:
     handle.write("{ damaged")
 check("fanout clean: a record that cannot be read removes nothing (exit 3)",
-      clean("20260101-000000-bbbb", force=True)[0] == 3 and os.path.isdir(foreign["lanes"][0]["worktree"]))
+      clean("20260101-000000-bbbb", discard=True)[0] == 3 and os.path.isdir(foreign["lanes"][0]["worktree"]))
 
 # --worktrees DIR: the lanes live outside the state directory and are still the run's
 RUN_W = "20260101-000000-abab"

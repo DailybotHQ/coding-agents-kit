@@ -4,7 +4,7 @@
                   [--max-parallel N] [--failover N] [--timeout SECONDS] [--owner ADDR]
                   [--worktrees DIR] [--ask] [--trust-cwd] [--json]
     ak fanout ls
-    ak fanout clean <run-id> [--force]
+    ak fanout clean <run-id> [--discard]
 
 `run` takes a list of tasks, gives each one its own git worktree on its own
 new branch, runs them in parallel — each lane is one `ak run <kind> --pick`
@@ -26,7 +26,7 @@ runs once more on another account. That removal, and `ak fanout clean`, are
 the only places the kit removes a worktree, and both act only on a path that
 is in the run's record, has the place and name this run gives its lanes, is a
 linked worktree of the recorded repository, and is its own git top level.
-A branch that holds commits is never reset, and never deleted without --force.
+A branch that holds commits is never reset, and never deleted without --discard.
 
 Standard library only. `git` is the one external tool; without it, or
 outside a repository, nothing starts (exit 3).
@@ -63,7 +63,7 @@ USAGE = """usage: ak fanout run --tasks FILE|- [--kind KIND] [--fallback KIND,KI
                      [--max-parallel N] [--failover N] [--timeout SECONDS] [--owner ADDR]
                      [--worktrees DIR] [--ask] [--trust-cwd] [--json]
        ak fanout ls
-       ak fanout clean <run-id> [--force]
+       ak fanout clean <run-id> [--discard]
 Runs each task of a list in its own git worktree, on its own new branch, on
 an account ak pick chooses, in parallel; prints one result per lane.
   --tasks FILE|-    {"tasks": [{"id": "auth", "prompt": "...", "kind": "codex"}]}: 1 to 16
@@ -82,7 +82,7 @@ It never merges, pushes or rebases: run your gate in each worktree, merge what p
 Exit: 0 every lane succeeded · 1 a lane failed · 2 usage · 3 nothing could start · 5 cancelled
 clean removes a finished run's worktrees, branches and record. It refuses a
 worktree with uncommitted changes and a branch with commits that are not on
-the base unless --force, and names each one it kept.
+the base unless --discard, and names each one it kept.
 Exit: 0 everything removed · 1 something was kept · 2 usage · 3 no such run
 """
 
@@ -634,11 +634,11 @@ EXIT_KEPT = 1
 EXIT_NO_RUN = 3
 
 
-def clean(env, run_id, force=False):
+def clean(env, run_id, discard=False):
     """Remove a run's worktrees, branches and record. Returns (exit code,
     lines). A worktree is removed only when own_worktree() proves it this
     run's; a dirty one, and a branch with commits that are not on the base,
-    are kept unless `force`. Nothing outside the record is touched."""
+    are kept unless `discard`. Nothing outside the record is touched."""
     if not RUN_ID.match(run_id or ""):
         raise AkError("'%s' is not a run id; ak fanout ls lists them" % run_id, EXIT_USAGE)
     directory = os.path.join(root(env), run_id)
@@ -665,13 +665,13 @@ def clean(env, run_id, force=False):
                 kept += 1
                 continue
             code, status = git(env, lane["worktree"], "status", "--porcelain=v1", "--untracked-files=all")
-            if code != 0 or (status and not force):
-                lines.append("kept     %-16s %s has uncommitted changes (--force removes it)" % (tid, lane["worktree"]))
+            if code != 0 or (status and not discard):
+                lines.append("kept     %-16s %s has uncommitted changes (--discard removes it)" % (tid, lane["worktree"]))
                 kept += 1
                 continue
         ahead = commits_ahead(env, repo, base, branch)
-        if ahead and not force:
-            lines.append("kept     %-16s branch %s holds %d commit%s not on the base (--force deletes it)"
+        if ahead and not discard:
+            lines.append("kept     %-16s branch %s holds %d commit%s not on the base (--discard deletes it)"
                          % (tid, branch, ahead, "" if ahead == 1 else "s"))
             kept += 1
             continue
@@ -728,11 +728,11 @@ def main(model, args, env, stdout=None):
         usage.emit(stdout, render_ls(env))
         return EXIT_OK
     if verb == "clean":
-        force = "--force" in rest
-        ids = [a for a in rest if a != "--force"]
+        discard = "--discard" in rest
+        ids = [a for a in rest if a != "--discard"]
         if len(ids) != 1 or ids[0].startswith("-"):
-            raise AkError("ak fanout clean takes one run id (and --force). See: ak fanout --help", EXIT_USAGE)
-        code, lines = clean(env, ids[0], force)
+            raise AkError("ak fanout clean takes one run id (and --discard). See: ak fanout --help", EXIT_USAGE)
+        code, lines = clean(env, ids[0], discard)
         usage.emit(stdout, "\n".join(lines) + "\n")
         return code
     if verb != "run":

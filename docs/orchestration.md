@@ -8,44 +8,52 @@ leases ([`ak lease`](usage.md#leases-ak-lease)) and a headless runner
 accounts and vendors. This page is the method. Agents get it as a skill:
 [`agentkit-orchestrate`](../skills/agentkit-orchestrate/SKILL.md), printed by `ak --skill orchestrate`.
 
-The kit does not schedule anything: it observes (`ak usage`), computes
-(`ak pick`) and runs one prompt at a time (`ak run`). The lead — you, or an
-agent you asked — decides.
+The kit does the mechanical part: it observes (`ak usage`), computes
+(`ak pick`), runs one prompt (`ak run`, which can choose its own account and
+move to another when the first is spent) and fans a list of tasks out over
+worktrees and accounts ([`ak fanout`](fanout.md)). The lead — you, or an
+agent you asked — still decides what to split, what passes and what merges.
 
 ## The loop
 
 1. **Inventory, once per batch.** One `ak usage --json` (or the
    `candidates[]` of one `ak pick … --json`) before the batch. Never in a
    loop: each call asks every vendor with your logins.
-2. **Pick accounts.** `ak pick <kind> --count N` returns up to N accounts
-   with room, best first. Fewer than N means fewer writers.
-3. **One worktree per writing delegate.** Each writer gets its own
-   `git worktree`; one path, one writer. Readers (reviews) can share.
-4. **Run.** `ak run <kind> @<account> --cwd <worktree> --output-format json -- '<prompt>'`.
-5. **Verify.** `result_text` is the agent's claim. Run the repository's own
-   gate inside the worktree.
-6. **Merge what passes**, from the lead, one worktree at a time.
+2. **Split the work** into tasks that touch different paths: one path, one
+   writer.
+3. **Fan out.** `ak fanout run --tasks tasks.json` gives each task its own
+   worktree and branch, picks and leases an account per lane, runs the lanes
+   in parallel and prints one result (`fanout-v1`).
+4. **Verify.** A lane's `result_text` is the agent's claim. Run the
+   repository's own gate inside each lane's worktree.
+5. **Merge what passes**, from the lead, one lane at a time. `ak fanout`
+   never merges, pushes or rebases.
+6. **Clean up.** `ak fanout clean <run-id>` removes the run's worktrees and
+   branches; it keeps uncommitted work and unmerged commits unless `--discard`.
 7. **Spend report.** One `ak usage --json` after the batch: which accounts
    were used and the room left.
 
 ```bash
-ak pick claude --count 2 --json > pick.json
-git worktree add ../wt-auth -b task-auth
-git worktree add ../wt-docs -b task-docs
-ak run claude @work1 --cwd ../wt-auth --timeout 1800 --output-format json -- 'Implement task auth; run its tests' > auth.json &
-ak run claude @work2 --cwd ../wt-docs --timeout 1800 --output-format json -- 'Write the docs for task docs' > docs.json &
-wait
+cat > tasks.json <<'EOF'
+{"tasks": [
+  {"id": "auth", "prompt": "Implement task auth; run its tests; commit."},
+  {"id": "docs", "prompt": "Write the docs for task auth; commit."}
+]}
+EOF
+ak fanout run --tasks tasks.json --kind claude --timeout 1800 --json > fanout.json
 ak usage claude --json > after.json
 ```
 
-(`@work1` and `@work2` stand for the accounts `pick.json` chose.)
+The same loop by hand — `ak pick <kind> --count N`, a `git worktree` per
+writer, one `ak run <kind> @<account> --cwd <worktree> --output-format json`
+per lane — still works and is what `ak fanout` runs for you.
 
 ## Patterns
 
 | Pattern | Shape | Commands |
 | --- | --- | --- |
-| Single delegate | one task, the account with most room | `ak pick codex`, then `ak run codex @<picked> --cwd <worktree> --output-format json -- '<prompt>'` |
-| Fan-out | N independent tasks in parallel | `ak pick claude --count N`; a worktree and an `ak run` per account; `wait` |
+| Single delegate | one task, the account with most room | `ak run codex --pick --failover 1 --cwd <worktree> --output-format json -- '<prompt>'` |
+| Fan-out | N independent tasks in parallel | `ak fanout run --tasks tasks.json --kind claude --json` |
 | Second opinion | another vendor reviews a diff | Claude writes in a worktree; `ak pick codex`; `ak run codex @<picked> --cwd <worktree> -- 'Review the diff of this worktree against <criteria>; report findings only'` |
 | Pipeline | plan, implement, review by different vendors | each step picks its own account (`ak pick claude`, `ak pick codex`, `ak pick claude-glm`) |
 
@@ -56,18 +64,22 @@ so: `ak pick claude --need 5h:40`.
 
 ## Failover
 
+`ak run --pick --failover N` and every lane of `ak fanout` move to another
+account by themselves, on two triggers only
+([`ak run`](run.md#when-a-run-moves-to-another-account)): the attempt never
+started, or it failed or timed out and a fresh reading shows the account
+spent. A plain failure is not retried.
+
 | Signal | Meaning | Action |
 | --- | --- | --- |
-| `ak run` exit 3 | not logged in, key or profile missing | tell the user which account; leave it out for the batch |
-| a limit message in `result_text` | the account hit a vendor limit | treat it as spent until its `resets_at` |
-| `ak run` exit 4 | timeout; the process tree was killed | treat it as spent for this batch |
+| an entry in `attempts` with a `reason` | `ak` moved on from that account (`not ready`, `account spent`) | nothing: it is the record of what happened |
+| exit 3, `failover` `no account left` | no account of the kinds has room | wait for the soonest reset or ask the user; never switch to an account they did not offer |
+| `failover` `limit reached` | the `--failover` count is used up | stop that task and tell the user |
+| `failover` `cwd changed` (on `ak run`) | the agent wrote files before its account ran dry; `ak run` never cleans a workspace | inspect the worktree and rerun — or run the task through `ak fanout`, which starts such a lane over from a clean worktree |
+| exit 4 with no move | a timeout on an account that still has room | split the task smaller |
 
-For each: add `--exclude @<account>` to every later pick of the batch,
-discard that delegate's worktree (git refuses to remove a dirty one;
-discarding its changes is a deliberate step), re-create it, re-pick and run
-**once** more. After two failures on one task, stop and tell the user.
-`ak pick` exit 1 means no account has room: it names the soonest reset;
-wait for it or ask the user, never switch to an account they did not offer.
+Busy accounts stay out of a choice with `--exclude @profile` (`ak pick` and
+`ak run --pick` both take it).
 
 ## Capacity-aware lanes
 
@@ -178,8 +190,11 @@ plan's pre-authorization) is the standing grant the lead relies on.
   merges.
 - Pass task text in single quotes, or on stdin (`ak run … -- -` with a quoted
   heredoc), so the lead's shell never expands `$(…)` or backticks in it.
-- Failover discards only worktrees the lead created: check
-  `git -C <worktree> rev-parse --show-toplevel` before `reset --hard`.
+- `ak fanout` removes only worktrees it created — a lane's reset and
+  `ak fanout clean` check the run's record, the path's place and name, that
+  git lists it as a worktree of the repository and that it is its own top
+  level ([fanout](fanout.md#cleaning-up-ak-fanout-clean)). By hand, check
+  `git -C <worktree> rev-parse --show-toplevel` before any `reset --hard`.
 - Work moves only among accounts the developer declared for the work, within
   each vendor's terms; agents never create accounts, renew logins or spend a
   Codex reset — never rotate accounts to get past a limit. An agent asks before starting more than one writing delegate
