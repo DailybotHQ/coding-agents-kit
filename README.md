@@ -260,6 +260,7 @@ the threat model is [docs/SECURITY.md](docs/SECURITY.md).
 ## Documentation
 
 - [Kinds and providers](docs/kinds.md) — the data model, provider keys, adding a kind
+- [The model policy](docs/models.md) — which model each kind gets per task class (`--class reasoning|execution`), and models that are never started
 - [Accounts](docs/accounts.md) — the account model: per-CLI table, lifecycle, keys, macOS and Windows, troubleshooting
 - [Profiles](docs/profiles.md) — accounts per CLI, keys per profile, Herdr hooks
 - [Permissions](docs/permissions.md) — autonomy by default, the `--ask` opt-out, the `classic` and `providers` aliases

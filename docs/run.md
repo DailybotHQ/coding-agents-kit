@@ -49,6 +49,7 @@ run does not start: exit 3, and the error names the soonest reset.
 | `--fallback KIND,KIND` | further kinds, in priority order, tried when the kinds before them have no account left |
 | `--owner ADDR` | hold an [`ak lease`](usage.md) on the account while an attempt runs, released when it ends — on success, failure, timeout and cancellation alike |
 | `--exclude @profile` | leave an account out of the choice, for every kind (repeatable) — one already found spent, or busy |
+| `--model NAME`, `--class C` | the model of every attempt, through the [model policy](models.md) — also without `--pick`; headless only for a CLI whose model flag `providers.toml` declares |
 | `--only @a,@b` | choose only among these profiles, also when failing over ([the declared pool](usage.md#the-declared-pool---only-agentkit_pool)); default `AGENTKIT_POOL` |
 
 All five need `--pick`.

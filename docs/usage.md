@@ -469,6 +469,14 @@ So `--need 5h:40` means the same for Claude, Codex and Z.AI, and `--need
 (`no 7d window`) — a cross-kind pick that needs a weekly window should list
 only kinds that have one. `ak usage --json` shows each account's ids.
 
+### Choosing by task class: `--class`
+
+`ak pick <kind> --class reasoning|execution` judges accounts by the model the
+[model policy](models.md) names for that class (its model-only weekly windows
+count). With `--kinds`, `--class C` applies to every kind and `--class-for
+K=C` to one; the pick-v2 launch argv then carries `--class` (never a model you
+did not ask for), and a kind the policy refuses is skipped for the next.
+
 ### The declared pool: `--only`, `AGENTKIT_POOL`
 
 Work is often given a fixed set of accounts. `--only @a,@b` (repeatable; bare

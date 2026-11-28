@@ -179,6 +179,11 @@ profile and its headroom, nothing else.
   only with `--discard`. It never merges, pushes or rebases. A lane's
   transcript holds whatever its CLI printed: treat the log files like the
   CLI's own session files.
+- **Model policy** (`~/.config/agentkit/models.toml`, or `AGENTKIT_MODELS`):
+  read by every launch path, never written by `ak`. It holds model names only
+  — no key. A model it names reaches the CLI only as an argv element after the
+  CLI's own model flag. Its rules only narrow what starts: a denied model, or
+  one below the floor, is refused, never replaced.
 - **Accounts:** work moves only among the accounts you declared for the work,
   within each vendor's terms; no agent creates an account, renews a login or
   spends a Codex reset.

@@ -79,6 +79,7 @@ opt-out always wins. A new worktree is a folder the CLI has not seen: pass
 | `--fallback KIND,KIND` | further kinds a lane may fall back to, in priority order |
 | `--timeout SECONDS` | per attempt |
 | `--base REF` | the commit every lane starts from |
+| `--class C` | every lane's model is the [model policy](models.md)'s model for `C`; a task's own `"class"` wins |
 | `--branch-prefix P` | lanes on `P/<task-id>` (for a plan: `dwp/PLAN_014`) instead of `ak/<run-id>/<task-id>`; refused, before anything is created, when one of those branches already exists |
 | `--label TEXT` | up to 80 printable characters echoed in the result and the record — the plan or batch the run serves |
 | `--only @a,@b` | lanes use only these profiles ([the declared pool](usage.md#the-declared-pool---only-agentkit_pool)); default `AGENTKIT_POOL` |

@@ -1,6 +1,6 @@
 """ak / agentkit — the python core behind bin/ak.
 
-    ak <kind> [@profile] [--ask | --auto] [--trust-cwd] [-c | --continue | -r [id] | --resume [id] | -l] [--] [cli args…]
+    ak <kind> [@profile] [--ask | --auto] [--trust-cwd] [--model NAME | --class C] [-c | --continue | -r [id] | --resume [id] | -l] [--] [cli args…]
     ak run <kind> [@profile] [--cwd DIR] [--timeout SECONDS] [--output-format text|json] [--ask | --auto] [--trust-cwd] -- "<prompt>"
     ak run <kind> --pick [--failover N] [--fallback KIND,KIND] [--owner ADDR] [--exclude @profile]... [the same options] -- "<prompt>"
     ak fanout run --tasks FILE|- [--kind KIND] [--fallback KIND,KIND] [--base REF] [--max-parallel N] [--failover N] [--json] | ak fanout ls | ak fanout clean <run-id> [--discard]
@@ -30,7 +30,7 @@ import kinds  # noqa: E402
 from common import AkError  # noqa: E402
 
 USAGE = """usage:
-  ak <kind> [@profile] [--ask | --auto] [--trust-cwd] [-c | --continue | -r [id] | --resume [id] | -l] [--] [cli args…]
+  ak <kind> [@profile] [--ask | --auto] [--trust-cwd] [--model NAME | --class C] [-c | --continue | -r [id] | --resume [id] | -l] [--] [cli args…]
   ak run <kind> [@profile] [--cwd DIR] [--timeout SECONDS] [--output-format text|json] [--ask | --auto] [--trust-cwd] -- "<prompt>"
   ak run <kind> --pick [--failover N] [--fallback KIND,KIND] [--owner ADDR] [--exclude @profile]... [the same options] -- "<prompt>"
   ak fanout run --tasks FILE|- [--kind KIND] [--fallback KIND,KIND] [--base REF] [--max-parallel N] [--failover N] [--json] | ak fanout ls | ak fanout clean <run-id> [--discard]

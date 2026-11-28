@@ -71,7 +71,7 @@ ak claude-glm @work         # Claude Code routed to Z.AI with ZAI_CODING_API_KEY
 ak claude -- @src/app.ts    # after --, everything goes to the CLI untouched
 ```
 
-Grammar: `ak <kind> [@profile] [--ask | --auto] [--trust-cwd] [-c | --continue | -r [id] | --resume [id] | -l] [--] [cli args…]`.
+Grammar: `ak <kind> [@profile] [--ask | --auto] [--trust-cwd] [--model NAME | --class C] [-c | --continue | -r [id] | --resume [id] | -l] [--] [cli args…]`.
 Only a first `@name` is a profile; `@default` is the CLI's own home.
 Inside a Herdr pane, a launch makes Herdr restore it as `ak <kind> @<profile> --resume <id>` after a restart (`AGENTKIT_HERDR_RESUME=0` turns it off). In any terminal, `ak last` relaunches the last `ak <kind> @<profile>` of this directory with `-c` (`ak last -r`: picker; `ak last ls`: the record).
 `ak ps [--json]` lists the sessions `ak` launched that are still running (kind, profile, posture, Herdr pane, and the account's capacity from the usage cache with its age; schema `sessions-v1`). It queries no vendor. `--all` also lists headless `ak run` processes (`ak fanout` lanes included). An agent started without `ak` has no row: read a missing row as unknown.
@@ -87,6 +87,8 @@ KIND,KIND` adds kinds, `--owner ADDR` leases the account meanwhile. With
 Several tasks at once, each in its own git worktree: `ak fanout run --tasks
 tasks.json --kind <kind> --json` — the `agentkit-orchestrate` skill
 (`ak --skill orchestrate`) teaches it.
+
+**Models.** When the developer keeps a model policy (`~/.config/agentkit/models.toml`), pass the task's class — `--class reasoning` (planning, design, hard debugging) or `--class execution` (carrying out a decided plan) — to `ak <kind>`, `ak run`, `ak pick` or `ak fanout`, and never a raw model name: the policy maps the class to a model per kind and refuses the models the developer denied (exit 2; do not retry with another model). Docs: [docs/models.md](https://github.com/DailybotHQ/coding-agents-kit/blob/main/docs/models.md).
 
 ## Accounts (profiles)
 
