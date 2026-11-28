@@ -155,7 +155,9 @@ profile and its headroom, nothing else.
   never read a reading that old, so no account is chosen on it.
 - **Session records** (`<state>/sessions/`, `0600` files in a `0700`
   directory): written by an interactive launch, read and pruned by `ak ps`.
-  They hold names, a directory, times, a process id and the host's name — never a key, a
+  They hold names, a directory, times, a process id, the host's name and an
+  opaque id of the Herdr server (a hash of its socket path, never the path) —
+  never a key, a
   token, a session id, an account identity or the CLI's environment. `ak ps`
   joins them to the usage cache only: it makes no request, refreshes no
   login and writes nothing but the removal of ended records. The pane id is
@@ -261,7 +263,7 @@ paths.
 | `~/.config/agentkit/env` (`AGENTKIT_ENV`) | your keys and settings (created once, never overwritten) | 600 |
 | `~/.config/agentkit/aliases.json` | alias definitions | 600 |
 | your shell rc | one guarded block (PATH + aliases) | unchanged |
-| `~/.local/state/agentkit/` (`AGENTKIT_STATE_DIR`) | `usage-cache/<cli>@<profile>.json` (usage numbers only), `leases/leases.json`, `fanout/<run-id>/` (a fan-out run's record and its lanes' transcripts and, by default, their worktrees), `launches.json` (per working directory: the kind, profile and posture of the last interactive launch, for `ak last`), `sessions/<pid>-<time>.json` (one per running interactive session, for `ak ps`: process id and start time, kind, CLI, provider, profile, directory, time, posture, Herdr pane id; removed when the session has ended) | dirs 700, files 600 |
+| `~/.local/state/agentkit/` (`AGENTKIT_STATE_DIR`) | `usage-cache/<cli>@<profile>.json` (usage numbers only), `leases/leases.json`, `fanout/<run-id>/` (a fan-out run's record and its lanes' transcripts and, by default, their worktrees), `launches.json` (per working directory: the kind, profile and posture of the last interactive launch, for `ak last`), `sessions/<pid>-<time>.json` (one per running interactive session, for `ak ps`: process id and start time, kind, CLI, provider, profile, directory, time, posture, Herdr pane id and an opaque Herdr server id; removed when the session has ended) and `sessions/run-<pid>.json` (one per running `ak run`, for `ak ps --all`: the same fields plus its fan-out run id and lease owner; removed by the run when it ends) | dirs 700, files 600 |
 | a CLI's own config | Codex overlay `<provider>.config.toml`, one provider in OpenCode's `opencode.json` / Pi's `models.json` — only when you launch that provider kind, inside the profile when one is used; one-time `.agentkit.bak` before the first change | 600 for files it creates |
 
 `ak usage`, `ak pick` and `ak capacity` write nothing but the usage cache;
