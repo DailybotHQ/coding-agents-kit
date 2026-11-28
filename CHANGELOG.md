@@ -13,6 +13,10 @@ permission posture changes.
 
 ## [Unreleased]
 
+### Changed
+
+- **Z.AI GLM defaults move to the latest models.** The opus and sonnet slots of every `*-glm` kind now default to `glm-5.4` (GLM-5.4, Z.AI's flagship on the GLM Coding Plan), up from `glm-5.3`; the haiku slot stays on `glm-5.3-flash`, still the latest fast model (natively multimodal). `ZAI_DEFAULT_*_MODEL` still override them. `docs/kinds.md` explains Z.AI's `[1m]` suffix for a 1M context in `claude-glm`.
+
 ### Added
 
 - **`ak usage` keeps showing an account it cannot read now.** A row that is
