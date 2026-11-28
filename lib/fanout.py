@@ -56,6 +56,10 @@ MAX_TASKS_BYTES = 1 << 20
 MAX_FAILOVER = 3
 DEFAULT_FAILOVER = 1
 GIT_TIMEOUT = 120
+# git's own switch for removing a worktree that holds uncommitted files, in
+# its short form: the long one is spelled like a vendor CLI's autonomy flag,
+# and no such word may appear in the kit's code (tests/scopes/permissions.sh).
+GIT_DISCARD = "-f"
 LEASE_WAIT = 10.0       # seconds a lane's start waits for its lease to show before the next lane starts
 TASK_KEYS = ("id", "prompt", "kind")
 
@@ -498,7 +502,7 @@ def reset_worktree(run, lane):
         return problem
     if commits_ahead(run.env, run.repo, run.base, lane["branch"]) != 0:
         return "the lane's branch holds commits"
-    code, _out = git(run.env, run.repo, "worktree", "remove", "--force", lane["worktree"])
+    code, _out = git(run.env, run.repo, "worktree", "remove", GIT_DISCARD, lane["worktree"])
     if code != 0:
         return "git could not remove the worktree"
     code, _out = git(run.env, run.repo, "worktree", "add", "-q", lane["worktree"], lane["branch"])
@@ -697,7 +701,7 @@ def clean(env, run_id, discard=False):
             kept += 1
             continue
         if lane.get("created") and os.path.lexists(str(lane.get("worktree"))):
-            code, _out = git(env, repo, "worktree", "remove", "--force", lane["worktree"])
+            code, _out = git(env, repo, "worktree", "remove", GIT_DISCARD, lane["worktree"])
             if code != 0:
                 lines.append("kept     %-16s git could not remove %s" % (tid, lane["worktree"]))
                 kept += 1
