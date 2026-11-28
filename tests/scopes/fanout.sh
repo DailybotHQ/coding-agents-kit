@@ -144,6 +144,17 @@ scope_fanout() {
     "$(json_get "${BOX}/fan2.json" 'd["lanes"][1]["worktree"]')" "${BOX}/trees/${run}/docs"
   check "fanout: ... starting from the base, not from the newer HEAD" bash -c '[[ ! -e "$1/second.txt" ]]' _ "${BOX}/trees/${run}/docs"
 
+  # --- the declared pool ---------------------------------------------------------
+  fanout_tasks "${tasks}" claude one two
+  fanout_run -- fanout run --tasks "${tasks}" --only @b --max-parallel 1 --json; status=$?
+  expect_eq "fanout pool: --only keeps every lane inside the pool" \
+    "${status}:$(json_get "${BOX}/out" '[l["profile"] for l in d["lanes"]]')" '0:["@b", "@b"]'
+  fanout_run AGENTKIT_POOL=@b -- fanout run --tasks "${tasks}" --max-parallel 1 --json; status=$?
+  expect_eq "fanout pool: AGENTKIT_POOL reaches every lane" \
+    "${status}:$(json_get "${BOX}/out" '[l["profile"] for l in d["lanes"]]')" '0:["@b", "@b"]'
+  fanout_run -- fanout run --tasks "${tasks}" --only @bad/name --json; status=$?
+  expect_eq "fanout pool: a bad --only is a usage error" "${status}" 2
+
   # --- lanes in parallel, an exclusive account one lane at a time -----------------
   fanout_tasks "${tasks}" claude one two three
   start="$("${AK_PY}" -c 'import time; print(time.time())')"

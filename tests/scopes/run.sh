@@ -217,8 +217,22 @@ run_failover() {
   ak_split "${base[@]}" -- run claude --pick --exclude @a --exclude @b --cwd "${repo}" --output-format json -- "do it"; status=$?
   expect_eq "run pick: with every account excluded nothing starts" "${status}:$(json_get "${BOX}/out" 'd["attempts"]')" "3:[]"
 
+  # The declared pool.
+  failover_prime 10 50
+  ak_split "${base[@]}" -- run claude --pick --only @b --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run pool: --only keeps the run inside the pool (@b, not the roomier @a)" "${status}:$(json_get "${BOX}/out" 'd["profile"]')" "0:@b"
+  ak_split "${base[@]}" AGENTKIT_POOL=@b -- run claude --pick --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run pool: AGENTKIT_POOL does the same" "${status}:$(json_get "${BOX}/out" 'd["profile"]')" "0:@b"
+  failover_prime 10 50; failover_routes 10 100
+  ak_split "${base[@]}" FAKE_FAIL_FOR=/claude/b -- run claude --pick --only @b --failover 2 --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run pool: failover never leaves the pool, even for a roomier account" \
+    "${status}:$(failover_attempts):$(json_get "${BOX}/out" '[d["failover"]]')" '1:[["@b", 1, "account spent"]]:["no account left"]'
+  ak_split "${base[@]}" -- run claude --pick --only @nobody --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run pool: an empty pool is exit 3 before any attempt" "${status}:$(json_get "${BOX}/out" 'd["attempts"]')" "3:[]"
+  expect_has "run pool: ... naming the pool" "$(json_get "${BOX}/out" 'd["error"]')" "The pool is @nobody."
+
   # Usage errors.
-  for out in "claude --exclude @a" "claude --pick --exclude a" "claude --pick --exclude @bad/name" "claude @a --pick" "claude --failover 1" "claude --fallback codex" "claude --owner test:lead" \
+  for out in "claude --only @a" "claude --pick --only @bad/name" "claude --exclude @a" "claude --pick --exclude a" "claude --pick --exclude @bad/name" "claude @a --pick" "claude --failover 1" "claude --fallback codex" "claude --owner test:lead" \
       "claude --pick --failover 4" "claude --pick --failover x" "claude --pick --fallback nope" "claude --pick --owner bad^owner"; do
     # shellcheck disable=SC2086  # the words of one command line
     ak_split "${base[@]}" -- run ${out} --cwd "${repo}" --output-format json -- "do it"; status=$?

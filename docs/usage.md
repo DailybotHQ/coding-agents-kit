@@ -452,6 +452,19 @@ knowledge. A CLI that declares a `models` list in providers.toml refuses a
 value it does not accept; without one the value passes through and the CLI
 validates it (Claude accepts its sonnet/opus/haiku aliases natively).
 
+
+### The declared pool: `--only`, `AGENTKIT_POOL`
+
+Work is often given a fixed set of accounts. `--only @a,@b` (repeatable; bare
+names work too) keeps the choice inside that set, and so does the variable
+`AGENTKIT_POOL=@a,@b` when no `--only` is given — `--only` wins over it. A
+profile outside the pool is never chosen, however much room it has: it is
+listed among the candidates as `outside the pool`, and `--allow-unknown` does
+not admit it either. `--exclude` still applies inside the pool. A pool that
+names no account with room is exit 1, and the message names the pool. The
+same flag and variable apply to `ak run --pick` and to every lane of
+`ak fanout`.
+
 ## Windows, macOS and Linux
 
 One code path everywhere; only where a login lives differs.

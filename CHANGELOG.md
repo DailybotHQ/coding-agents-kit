@@ -15,6 +15,10 @@ permission posture changes.
 
 ### Added
 
+- **A declared account pool.** `--only @a,@b` on `ak pick` (also with `--kinds`), `ak run --pick` and `ak fanout run`, or `AGENTKIT_POOL=@a,@b` when no flag is given, keeps every choice — failover included — inside those profiles. A profile outside the pool is listed as `outside the pool` and never chosen. Additive; without either nothing changes.
+
+### Added
+
 - **`ak usage` keeps showing an account it cannot read now.** A row that is
   `expired`, `no_scope`, `no_login` or `error` used to be a status and a hint
   with nothing else. When the kit's usage cache still holds an earlier

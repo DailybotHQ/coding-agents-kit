@@ -248,4 +248,46 @@ check("platform: lib/pick.py imports nothing POSIX-only",
 check("read-only: lib/pick.py opens no file and starts no process",
       "open(" not in src and "subprocess" not in src and "os.remove" not in src, "")
 
+# ---------------------------------------------------------------- the pool
+# --only / AGENTKIT_POOL: a profile outside the declared pool is never chosen.
+
+rich, mid, poor = (row("claude", "@rich", [win("5h", 5, 3600)]), row("claude", "@mid", [win("5h", 40, 3600)]),
+                   row("claude", "@poor", [win("5h", 80, 3600)]))
+chosen, cands, _s = pick.choose([rich, mid, poor], now=NOW, pool=["@mid", "@poor"])
+check("pool: the roomiest account outside the pool is never chosen", [c["profile"] for c in chosen] == ["@mid"],
+      str([c["profile"] for c in chosen]))
+check("pool: it is listed as a candidate, ineligible, with the reason 'outside the pool'",
+      [(c["profile"], c["eligible"], c["excluded_reason"]) for c in cands if c["profile"] == "@rich"]
+      == [("@rich", False, "outside the pool")], str(cands))
+chosen, _c, _s = pick.choose([rich, mid, poor], now=NOW, pool=["@mid", "@poor"], count=3)
+check("pool: --count stays inside it", [c["profile"] for c in chosen] == ["@mid", "@poor"], str([c["profile"] for c in chosen]))
+chosen, _c, _s = pick.choose([rich, mid, poor], now=NOW, pool=["@mid", "@poor"], exclude=["@mid"])
+check("pool: --exclude still applies inside it", [c["profile"] for c in chosen] == ["@poor"])
+chosen, _c, _s = pick.choose([rich, mid], now=NOW, pool=["@elsewhere"])
+check("pool: a pool that names no account here chooses nothing", chosen == [])
+unknown = row("grok", "@grokker", [], status="unsupported", connected=True)
+chosen, _c, _s = pick.choose([unknown], now=NOW, pool=["@other"], allow_unknown=True)
+check("pool: --allow-unknown never admits an account outside it", chosen == [])
+chosen, _c, _s = pick.choose([rich, mid, poor], now=NOW)
+check("pool: without a pool nothing changes", [c["profile"] for c in chosen] == ["@rich"])
+check("pool: --only parses @a,@b, bare names and repeats into one list",
+      pick.parse_args(["claude", "--only", "@a,b", "--only", "@c,@a"])["only"] == ["@a", "@b", "@c"])
+check("pool: @default and @1 are the same profile in a pool", pick.parse_pool("@1,default", "--only") == ["@default"])
+for bad in ("@../x", "", ",", "@bad/name"):
+    try:
+        pick.parse_pool(bad, "--only")
+        ok = False
+    except Exception as exc:  # AkError
+        ok = getattr(exc, "code", None) == 2
+    check("pool: '%s' is a usage error" % bad, ok)
+check("pool: AGENTKIT_POOL is the default; --only wins over it",
+      pick.pool_of({"only": None}, {"AGENTKIT_POOL": "@x,@y"}) == ["@x", "@y"]
+      and pick.pool_of({"only": ["@z"]}, {"AGENTKIT_POOL": "@x"}) == ["@z"] and pick.pool_of({"only": None}, {}) is None)
+try:
+    pick.pool_of({"only": None}, {"AGENTKIT_POOL": "@bad/name"})
+    named = False
+except Exception as exc:
+    named = "AGENTKIT_POOL" in str(exc) and getattr(exc, "code", None) == 2
+check("pool: a bad AGENTKIT_POOL is a usage error that names the variable", named)
+
 sys.exit(1 if FAILS else 0)

@@ -47,6 +47,21 @@ PY
   expect_eq "pick kinds: --model-for sets the model" "$(json_get "${doc}" 'd["model"]')" 'sonnet'
   expect_eq "pick kinds: the model rides the launch argv head-level" "$(json_get "${doc}" 'd["launch"]["argv"]')" '["ak", "claude", "@work", "--model", "sonnet"]'
 
+  # The declared pool: --only, or AGENTKIT_POOL, keeps every choice inside it.
+  ak_split "${url}" -- pick --kinds claude-glm,claude --only @2 --json; status=$?
+  expect_eq "pick pool: --kinds with --only picks inside the pool (@2), not the roomiest (@work)" \
+    "${status}:$(json_get "${BOX}/out" 'd["profile"]')" "0:@2"
+  ak_split "${url}" AGENTKIT_POOL=@2,@default -- pick claude --count 3 --json; status=$?
+  expect_eq "pick pool: AGENTKIT_POOL does the same for the single-kind pick" \
+    "${status}:$(json_get "${BOX}/out" '[c["profile"] for c in d["chosen"]]')" '0:["@2", "@default"]'
+  ak_split "${url}" AGENTKIT_POOL=@2 -- pick claude --only @work --json; status=$?
+  expect_eq "pick pool: --only wins over AGENTKIT_POOL" "${status}:$(json_get "${BOX}/out" '[c["profile"] for c in d["chosen"]]')" '0:["@work"]'
+  ak_split "${url}" -- pick claude --only @nobody; status=$?
+  expect_eq "pick pool: a pool with no account here is exit 1" "${status}" 1
+  expect_has "pick pool: ... and the message names the pool" "$(cat "${BOX}/err")" "The pool is @nobody."
+  ak_split "${url}" AGENTKIT_POOL=@bad/name -- pick claude; status=$?
+  expect_eq "pick pool: a bad AGENTKIT_POOL is a usage error" "${status}" 2
+
   # permissions reflects the ask opt-out when the pick itself runs with it —
   # including the case-normalized form the launch itself accepts, and an
   # invalid value is a usage error, never a silently wrong mode.

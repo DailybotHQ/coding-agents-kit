@@ -54,7 +54,7 @@ LONG_SECONDS = 7 * 86400
 SCOPED = re.compile(r"^(5h|7d)-(.+)$")
 
 USAGE = """usage: ak pick <kind-or-cli> [@profile] [--model NAME] [--need WIN:PCT]... [--reserve PCT]
-               [--count N] [--exclude @profile]... [--allow-unknown] [--owner ADDR [--reuse @profile]...]
+               [--count N] [--exclude @profile]... [--only @a,@b] [--allow-unknown] [--owner ADDR [--reuse @profile]...]
                [--max-age S] [--json] [--timeout SECONDS]
        ak pick --kinds KIND,KIND,... [--model-for KIND=NAME]... [the same flags] [--json]
 The account(s) with the most usable headroom for a kind, from the same rows as
@@ -69,6 +69,8 @@ ak usage (read-only: no login is refreshed, no reset is spent).
   --reserve PCT     keep PCT% of every window of 7 days or more unused (default 10, max 50)
   --count N         up to N distinct accounts, best first (default 1, max 16)
   --exclude @name   leave an account out (repeatable), e.g. one already busy
+  --only @a,@b      choose only among these profiles: the pool the work was given
+                    (default: AGENTKIT_POOL when set; every profile otherwise)
   --allow-unknown   connected accounts with no readable quota may be chosen, last
   --owner ADDR      choose for this lease owner: skip Codex accounts leased to anyone,
                     rank by headroom / (1 + active leases) (see ak lease)
@@ -172,6 +174,38 @@ def evaluate(row, model, reserve, needs, now):
 
 
 # ------------------------------------------------------------------ cap
+
+POOL_VAR = "AGENTKIT_POOL"
+OUTSIDE_POOL = "outside the pool"
+
+
+def parse_pool(text, source):
+    """'@a,@b' (or 'a,b') -> ['@a', '@b']; a name that is not a profile name
+    is a usage error naming where it came from."""
+    labels = []
+    for word in (text or "").split(","):
+        word = word.strip()
+        if not word:
+            continue
+        try:
+            label = usage._profile_label(profiles.normalize(word[1:] if word.startswith("@") else word))
+        except AkError as exc:
+            raise AkError("%s: %s" % (source, exc))
+        if label not in labels:
+            labels.append(label)
+    if not labels:
+        raise AkError("%s names no profile; it takes @a,@b" % source)
+    return labels
+
+
+def pool_of(opts, env):
+    """The declared pool: --only, else AGENTKIT_POOL, else None (every profile)."""
+    if opts.get("only") is not None:
+        return opts["only"]
+    if env.get(POOL_VAR, "").strip():
+        return parse_pool(env[POOL_VAR], POOL_VAR)
+    return None
+
 
 CAP_VAR = "AGENTKIT_CAPACITY_CAP"
 CAP_ENTRY = re.compile(r"^([a-z0-9][a-z0-9-]{0,40})?(@[a-z0-9][a-z0-9._-]{0,31})=(\d{1,3})$")
@@ -280,23 +314,29 @@ def apply_cap(cand, caps, low=DEFAULT_LOW, needs=()):
 
 
 def choose(rows, model=None, reserve=DEFAULT_RESERVE, needs=(), count=1, exclude=(), allow_unknown=False, now=0,
-           caps=(), leases=None, owner=None, low=DEFAULT_LOW, reuse=(), critical=DEFAULT_CRITICAL):
+           caps=(), leases=None, owner=None, low=DEFAULT_LOW, reuse=(), critical=DEFAULT_CRITICAL, pool=None):
     """The decision over usage-v1 rows (already in providers.toml + profile
     order). Returns (chosen, candidates, soonest_reset). `leases` (active
     lease records) adds `leases` to each candidate; with `owner` it also
     excludes accounts leased exclusively to anyone (the owner included) and
     divides headroom by 1 + the active leases, except the owner's own lease on
-    a profile in `reuse`."""
+    a profile in `reuse`. `pool` (a list of profiles, or None) leaves every
+    other profile ineligible, named `outside the pool`."""
     cands = []
     for index, row in enumerate(rows):
         if row["profile"] in exclude:
             continue
         cand = evaluate(row, model, reserve, needs, now)
         cand["_order"] = index
+        if pool is not None and row["profile"] not in pool:
+            cand["eligible"] = False
+            cand["excluded_reason"] = OUTSIDE_POOL
+            cand["_unknown"] = False                    # never admitted by --allow-unknown either
+            cand["_outside"] = True
         cap = apply_cap(cand, caps, low, needs)
         cand["verdict"] = verdict(row["status"], cand["headroom_pct"], low, critical, cap)
         if (allow_unknown and cand["_unknown"] and cand.get("_connected") and not needs
-                and not cand.get("_unknown_poor")):
+                and not cand.get("_unknown_poor") and not cand.get("_outside")):
             cand["eligible"] = True
             cand["excluded_reason"] = None
         cand["_others"] = 0
@@ -360,7 +400,7 @@ def _public(cand):
 
 def parse_args(args):
     opts = {"target": None, "profile": None, "model": None, "needs": [], "reserve": DEFAULT_RESERVE,
-            "count": 1, "exclude": [], "allow_unknown": False, "json": False, "timeout": None,
+            "count": 1, "exclude": [], "only": None, "allow_unknown": False, "json": False, "timeout": None,
             "owner": None, "reuse": [], "max_age": state.DEFAULT_MAX_AGE,
             "kinds": [], "model_for": {}}
 
@@ -409,6 +449,10 @@ def parse_args(args):
             if not text.startswith("@"):
                 raise AkError("--exclude takes a profile, e.g. @work")
             opts["exclude"].append(usage._profile_label(profiles.normalize(text[1:])))
+        elif arg == "--only":
+            i += 1
+            pool = parse_pool(value(i, arg), "--only")
+            opts["only"] = pool if opts["only"] is None else opts["only"] + [p for p in pool if p not in opts["only"]]
         elif arg == "--owner":
             i += 1
             opts["owner"] = lease.check_owner(value(i, arg))
@@ -573,6 +617,7 @@ def _pick_kinds(model, opts, env, now, stdout):
             raise
         low, critical = DEFAULT_LOW, DEFAULT_CRITICAL
     leases = lease.active(env, now)
+    pool = pool_of(opts, env)
     soonest = None
     misses = []
     rows_seen = False
@@ -586,7 +631,7 @@ def _pick_kinds(model, opts, env, now, stdout):
         results = [{k: v for k, v in r.items() if not k.startswith("_")} for r in results]
         chosen, candidates, kind_soonest = choose(
             results, opts["model_for"].get(kind) or opts["model"], opts["reserve"], opts["needs"],
-            1, opts["exclude"], opts["allow_unknown"], now, caps, leases, opts["owner"], low, (), critical)
+            1, opts["exclude"], opts["allow_unknown"], now, caps, leases, opts["owner"], low, (), critical, pool)
         if kind_soonest and (soonest is None or kind_soonest < soonest):
             soonest = kind_soonest
         if chosen:
@@ -628,7 +673,7 @@ def select(model, opts, env, now):
     results = [{k: v for k, v in r.items() if not k.startswith("_")} for r in results]
     return choose(results, opts["model"], opts["reserve"], opts["needs"], opts["count"],
                   opts["exclude"], opts["allow_unknown"], now, caps,
-                  lease.active(env, now), opts["owner"], low, opts["reuse"], critical)
+                  lease.active(env, now), opts["owner"], low, opts["reuse"], critical, pool_of(opts, env))
 
 
 def main(model, args, env, now=None, stdout=None):
@@ -657,6 +702,9 @@ def main(model, args, env, now=None, stdout=None):
         if not opts["allow_unknown"] and any((c["excluded_reason"] or "").startswith("no readable quota") for c in candidates):
             hint += " With no readable quota, ak pick %s --allow-unknown chooses a connected account (verdict unknown)." \
                 % opts["target"]
+        pool = pool_of(opts, env)
+        if pool is not None:
+            hint += " The pool is %s." % ",".join(pool)
         common.warn("no %s account has room (%s).%s" % (opts["target"], reasons, hint))
         return EXIT_NONE
     if len(chosen) < opts["count"]:

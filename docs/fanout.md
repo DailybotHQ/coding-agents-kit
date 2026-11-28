@@ -3,7 +3,7 @@
 ```
 ak fanout run --tasks FILE|- [--kind KIND] [--fallback KIND,KIND] [--base REF]
               [--max-parallel N] [--failover N] [--timeout SECONDS] [--owner ADDR]
-              [--worktrees DIR] [--ask] [--trust-cwd] [--json]
+              [--worktrees DIR] [--only @a,@b] [--ask] [--trust-cwd] [--json]
 ak fanout ls
 ak fanout clean <run-id> [--discard]
 ```
@@ -74,6 +74,7 @@ opt-out always wins. A new worktree is a folder the CLI has not seen: pass
 | `--fallback KIND,KIND` | further kinds a lane may fall back to, in priority order |
 | `--timeout SECONDS` | per attempt |
 | `--base REF` | the commit every lane starts from |
+| `--only @a,@b` | lanes use only these profiles ([the declared pool](usage.md#the-declared-pool---only-agentkit_pool)); default `AGENTKIT_POOL` |
 
 ## When an account runs dry
 

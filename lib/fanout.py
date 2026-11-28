@@ -65,7 +65,7 @@ TASK_KEYS = ("id", "prompt", "kind")
 
 USAGE = """usage: ak fanout run --tasks FILE|- [--kind KIND] [--fallback KIND,KIND] [--base REF]
                      [--max-parallel N] [--failover N] [--timeout SECONDS] [--owner ADDR]
-                     [--worktrees DIR] [--ask] [--trust-cwd] [--json]
+                     [--worktrees DIR] [--only @a,@b] [--ask] [--trust-cwd] [--json]
        ak fanout ls
        ak fanout clean <run-id> [--discard]
 Runs each task of a list in its own git worktree, on its own new branch, on
@@ -80,6 +80,7 @@ an account ak pick chooses, in parallel; prints one result per lane.
   --timeout S       per attempt, in seconds
   --owner ADDR      the lease owner of every lane (default fanout:<run-id>)
   --worktrees DIR   where the lanes' worktrees go (default: the kit's state directory)
+  --only @a,@b      lanes use only these profiles (default: AGENTKIT_POOL when set)
   --ask             opt out of autonomy for every lane (also AGENTKIT_PERMISSIONS=ask)
   --json            exactly one JSON object, schema fanout-v1
 It never merges, pushes or rebases: run your gate in each worktree, merge what passes.
@@ -141,11 +142,11 @@ def facts(env, worktree, base):
 
 def parse_run(args):
     opts = {"tasks": None, "kind": None, "fallback": [], "base": "HEAD", "max_parallel": None,
-            "failover": DEFAULT_FAILOVER, "timeout": None, "owner": None, "worktrees": None, "ask": False,
+            "failover": DEFAULT_FAILOVER, "timeout": None, "owner": None, "worktrees": None, "ask": False, "only": None,
             "trust_cwd": False, "json": False}
     valued = {"--tasks": "tasks", "--kind": "kind", "--fallback": "fallback", "--base": "base",
               "--max-parallel": "max_parallel", "--failover": "failover", "--timeout": "timeout",
-              "--owner": "owner", "--worktrees": "worktrees"}
+              "--owner": "owner", "--worktrees": "worktrees", "--only": "only"}
     i = 0
     while i < len(args):
         arg = args[i]
@@ -197,6 +198,12 @@ def _value(flag, text):
         import lease
         try:
             return lease.check_owner(text)
+        except AkError as exc:
+            raise AkError(str(exc), EXIT_USAGE)
+    if flag == "--only":
+        import pick
+        try:
+            return pick.parse_pool(text, "--only")
         except AkError as exc:
             raise AkError(str(exc), EXIT_USAGE)
     if flag == "--base" and (not text or text.startswith("-")):
@@ -317,6 +324,8 @@ def run_argv(run, lane, moves_left=None):
         argv += ["--failover", str(moves_left)]
     for label in list(run.spent):
         argv += ["--exclude", label]
+    if opts.get("only"):
+        argv += ["--only", ",".join(opts["only"])]
     if opts["fallback"]:
         argv += ["--fallback", ",".join(opts["fallback"])]
     if opts["timeout"]:
