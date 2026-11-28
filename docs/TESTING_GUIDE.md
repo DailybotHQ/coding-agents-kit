@@ -49,6 +49,7 @@ when nothing failed.
 | `skills/agentkit/` | `skill` |
 | `ak profiles hooks` (`lib/hooks.py`) | `hooks` |
 | Herdr resume and `ak last` (`lib/restore.py`, `lib/last.py`, the launch hook in `lib/launch.py`, checks in `tests/py/restore_checks.py`, the fake `tests/fakes-host/herdr/herdr`) | `restore` (+ `dispatch`, `security`) |
+| Session records and `ak ps` (`lib/sessions.py`, the record call in `lib/launch.py`, `docs/schema/sessions-v1.json`; checks in `tests/py/sessions_checks.py`) | `sessions` (what a record holds, one file per launch, modes, what does not record, the unchanged launch, the rule that ends a record; `ak ps`: live sessions only, pruning, one per Herdr pane, the cache-only capacity join, `sessions-v1`, no vendor request), `dispatch`, `permissions`, `profiles` (the launch path), `security` (private files, no key) |
 | anything that prints, logs or writes | `security` |
 | the frozen interface (grammar, env prefix, outputs) | `contract` |
 | `scripts/check-public-hygiene.sh`, `.public-hygiene-allow`, any tracked file | `hygiene` (and the CI job `public hygiene`: `bash scripts/check-public-hygiene.sh`) |

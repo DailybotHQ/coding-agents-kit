@@ -37,6 +37,7 @@ import kinds
 import last
 import profiles
 import restore
+import sessions
 import trust
 import writers
 from common import AkError, EXIT_NOT_READY, EXIT_USAGE
@@ -523,4 +524,7 @@ def launch(model, kind_name, args, base_env):
         # Herdr's resume command on ak (lib/restore.py).
         last.record(prep.env, prep.kind.name, prep.profile, prep.auto)
         restore.start(prep, prep.env)
+        # Last, so the record carries this process's id as the CLI inherits
+        # it: which sessions are running, for `ak ps` (lib/sessions.py).
+        sessions.record(prep.env, prep.kind, prep.profile, prep.auto)
     return profiles.exec_command([prep.exe] + argv, prep.env)
