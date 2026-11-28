@@ -35,7 +35,8 @@ scope_orchestrate_skill() {
 orchestrate_skill_scenarios() {
   local drift copy out
   py_checks orchestrate_scenarios.py "${ROOT}"
-  for drift in "--count 3 --json|--cnt 3 --json" "claude @work2 --cwd ../wt-api|claude @work9 --cwd ../wt-api" "--model fable|--model fabel"; do
+  for drift in "--count 3 --json|--cnt 3 --json" "ak fanout run --tasks tasks.json|ak fanout run --task tasks.json" \
+      "--pick --failover 1|--pick --failovr 1" "--kind claude --timeout 1800 --json|--kind claud --timeout 1800 --json" "--model fable|--model fabel"; do
     copy="${SANDBOX}/orchestrate-drift"
     rm -rf "${copy}"
     cp -R "${ROOT}/skills/agentkit-orchestrate" "${copy}"

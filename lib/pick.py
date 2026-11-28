@@ -608,6 +608,29 @@ def _pick_kinds(model, opts, env, now, stdout):
     return EXIT_NONE
 
 
+def select(model, opts, env, now):
+    """ak pick's choice for parsed single-kind options: (chosen, candidates,
+    soonest), or None when no profile or login matches the target. The one
+    place the choice is made: `ak pick` prints it and `ak run --pick` runs on
+    it, so both always name the same account."""
+    rows = one_per_profile(model, usage.filter_rows(model, usage.enumerate_rows(model, env), opts["target"],
+                                                    opts["profile"]), opts["target"])
+    if not rows:
+        return None
+    caps = parse_caps(env, model)
+    try:
+        low, critical = thresholds(env)
+    except AkError:
+        if caps:
+            raise                     # a drill's cap needs valid thresholds
+        low, critical = DEFAULT_LOW, DEFAULT_CRITICAL   # only the verdict uses them: never break ak pick
+    results = usage.mark_defaults(model, usage.fetch_cached(rows, env, opts["timeout"], now, opts["max_age"]), env)
+    results = [{k: v for k, v in r.items() if not k.startswith("_")} for r in results]
+    return choose(results, opts["model"], opts["reserve"], opts["needs"], opts["count"],
+                  opts["exclude"], opts["allow_unknown"], now, caps,
+                  lease.active(env, now), opts["owner"], low, opts["reuse"], critical)
+
+
 def main(model, args, env, now=None, stdout=None):
     import sys
     stdout = stdout or sys.stdout
@@ -619,23 +642,11 @@ def main(model, args, env, now=None, stdout=None):
         now = usage.common_now() if now is None else now
         return _pick_kinds(model, opts, env, now, stdout)
     now = usage.common_now() if now is None else now
-    rows = one_per_profile(model, usage.filter_rows(model, usage.enumerate_rows(model, env), opts["target"],
-                                                    opts["profile"]), opts["target"])
-    if not rows:
+    selected = select(model, opts, env, now)
+    if selected is None:
         common.warn("nothing to pick from: no profile or login matches. Try: ak usage")
         return EXIT_NOTHING
-    caps = parse_caps(env, model)
-    try:
-        low, critical = thresholds(env)
-    except AkError:
-        if caps:
-            raise                     # a drill's cap needs valid thresholds
-        low, critical = DEFAULT_LOW, DEFAULT_CRITICAL   # only the verdict uses them: never break ak pick
-    results = usage.mark_defaults(model, usage.fetch_cached(rows, env, opts["timeout"], now, opts["max_age"]), env)
-    results = [{k: v for k, v in r.items() if not k.startswith("_")} for r in results]
-    chosen, candidates, soonest = choose(results, opts["model"], opts["reserve"], opts["needs"], opts["count"],
-                                         opts["exclude"], opts["allow_unknown"], now, caps,
-                                         lease.active(env, now), opts["owner"], low, opts["reuse"], critical)
+    chosen, candidates, soonest = selected
     if opts["json"]:
         usage.emit(stdout, render_json(opts, chosen, candidates, soonest, now))
     else:

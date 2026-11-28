@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/DailybotHQ/coding-agents-kit/blob/v1.5.2/docs/schema/fanout-v1.json",
+  "title": "ak fanout run --json (fanout-v1)",
+  "description": "The result of one fan-out: N tasks, each run in its own git worktree on its own new branch, on an account ak pick chose. One entry per task, in the order given. A lane's result is the agent's claim: nothing here was verified, merged, pushed or rebased by ak. Never contains a secret value or an account identity (e-mail, organisation, id); profiles are names. Consumers check `schema` and `interface` first; additional keys may appear in later minor versions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "interface", "generated_at", "run_id", "repo", "base", "owner", "exit", "lanes", "summary"],
+  "properties": {
+    "schema": { "const": "fanout-v1" },
+    "interface": { "const": 1 },
+    "generated_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
+    "run_id": { "type": "string", "pattern": "^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$", "description": "Names the run's record, its branches (ak/<run_id>/<task id>) and its worktrees." },
+    "repo": { "type": "string", "description": "The top level of the repository the run was started in (absolute)." },
+    "base": { "type": "string", "pattern": "^[0-9a-f]{40,64}$", "description": "The commit every lane started from." },
+    "owner": { "type": "string", "description": "The lease owner of the run's lanes." },
+    "exit": { "enum": [0, 1, 3, 5], "description": "The command's exit code: 0 every lane succeeded; 1 a lane failed; 3 no lane could start; 5 cancelled." },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "failed", "not_started"],
+      "properties": {
+        "ok": { "type": "integer", "minimum": 0, "description": "Lanes that exited 0." },
+        "failed": { "type": "integer", "minimum": 0, "description": "Lanes that started a CLI and did not exit 0." },
+        "not_started": { "type": "integer", "minimum": 0, "description": "Lanes on which no CLI ever started: no worktree, no account with room, or no account ready." }
+      }
+    },
+    "lanes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "profile", "worktree", "branch", "exit", "duration_s", "result_text", "truncated", "tokens", "attempts", "head", "commits_ahead", "dirty", "log"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,31}$" },
+          "kind": { "type": "string", "description": "The kind of the last attempt (a fallback kind when the lane fell back), else the task's kind." },
+          "profile": { "type": ["string", "null"], "description": "The account of the last attempt (@default or @name); null when no attempt was made." },
+          "worktree": { "type": ["string", "null"], "description": "The lane's worktree (absolute); null when it could not be created." },
+          "branch": { "type": ["string", "null"], "description": "The lane's branch, ak/<run_id>/<id>; null when it could not be created." },
+          "exit": { "type": "integer", "description": "The lane's ak run exit code (docs/run.md): 0 success, 1 failure, 3 never started, 4 timeout, 5 cancelled, >= 64 internal." },
+          "duration_s": { "type": "number", "minimum": 0, "description": "Wall-clock seconds of the last attempt." },
+          "result_text": { "type": "string", "description": "The agent's final answer, as ak run extracted it." },
+          "truncated": { "type": "boolean" },
+          "tokens": { "type": ["object", "null"], "description": "The last attempt's reported token counts, as in the ak run envelope; null when the lane never ran." },
+          "attempts": {
+            "type": "array",
+            "description": "Every attempt of the lane, in order, as in the ak run envelope.",
+            "items": {
+              "type": "object",
+              "required": ["kind", "profile", "exit", "cli_exit", "duration_s", "reason"],
+              "properties": {
+                "kind": { "type": "string" },
+                "profile": { "type": "string" },
+                "exit": { "type": "integer" },
+                "cli_exit": { "type": ["integer", "null"] },
+                "duration_s": { "type": "number" },
+                "reason": { "type": ["string", "null"] }
+              }
+            }
+          },
+          "head": { "type": ["string", "null"], "description": "The commit the lane's worktree is on now." },
+          "commits_ahead": { "type": ["integer", "null"], "description": "Commits on the lane's branch that are not on the base." },
+          "dirty": { "type": ["boolean", "null"], "description": "true when the worktree holds uncommitted changes or untracked files." },
+          "log": { "type": "string", "description": "The file holding the lane's CLI transcript (what ak run wrote to stderr), mode 0600." },
+          "error": { "type": "string", "description": "Present when the lane never started: the one-line reason." }
+        }
+      }
+    }
+  }
+}

@@ -31,8 +31,9 @@ when nothing failed.
 | `bin/ak`, `bin/agentkit`, `lib/common.sh`, `lib/ak.py`, `lib/launch.py`, `lib/common.py` | `dispatch`, `permissions`, `profiles` |
 | `lib/profiles.py` | `profiles` (+ `doctor`, `run`) |
 | permission posture (`--ask`, `--auto`, `AGENTKIT_PERMISSIONS`, `box_posture`) | `permissions` |
+| `ak fanout` (`lib/fanout.py`, `docs/schema/fanout-v1.json`) | `fanout` (the task list and its refusals before any side effect, a worktree and a branch per lane, accounts and leases through `ak run --pick`, an exclusive account one lane at a time, parallelism, the opt-out in every lane, `fanout-v1`, the run record; lane failover with a reset worktree, cancellation, `ak fanout clean`; a throwaway git repository in the sandbox; the removal guards bash free in `tests/py/fanout_checks.py`), `run` (the lane engine), `lease`, `security` |
 | `ak env` (`lib/envcmd.py`), `ak doctor` (`lib/doctor.py`), `docs/schema/doctor-v1.json` | `doctor` |
-| `ak run` (`lib/run.py`) | `run` |
+| `ak run` (`lib/run.py`), including `--pick`, `--failover`, `--fallback` and `--owner` (the choice through `pick.select`, the two triggers, the workspace rule, the lease; two fake accounts against the loopback usage endpoint, `FAKE_FAIL_FOR` and `FAKE_WRITE` in `tests/fakes/_fake.sh`) | `run` (+ `pick`, `lease` for the shared choice and the lease store; the full suite for a change to the envelope) |
 | `ak setup` (`lib/setup.py`, `docs/schema/setup-*.json`, checks in `tests/py/setup_checks.py`) | `setup` (probe, verify, docker on simulated Linux, macOS, Windows, WSL, musl and container hosts), `security` |
 | `skills/agentkit-setup/` (`tests/py/skill_checks.py agentkit-setup`, `tests/py/skill_scenarios.py`) | `setup-skill` (form, marketplace rules, consent gates, and the documented flows run in sandboxes), `skill` |
 | `skills/agentkit-orchestrate/` (`tests/py/skill_checks.py agentkit-orchestrate`, the scenarios in `tests/py/orchestrate_scenarios.py`) | `orchestrate-skill` (form, marketplace rules, the real `ak pick` grammar of every line, safety rules, `ak --skill orchestrate`, and the taught loop run against fake accounts), `skill` |

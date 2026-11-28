@@ -2,6 +2,8 @@
 
     ak <kind> [@profile] [--ask | --auto] [--trust-cwd] [-c | --continue | -r [id] | --resume [id] | -l] [--] [cli args…]
     ak run <kind> [@profile] [--cwd DIR] [--timeout SECONDS] [--output-format text|json] [--ask | --auto] [--trust-cwd] -- "<prompt>"
+    ak run <kind> --pick [--failover N] [--fallback KIND,KIND] [--owner ADDR] [--exclude @profile]... [the same options] -- "<prompt>"
+    ak fanout run --tasks FILE|- [--kind KIND] [--fallback KIND,KIND] [--base REF] [--max-parallel N] [--failover N] [--json] | ak fanout ls | ak fanout clean <run-id> [--discard]
     ak env <kind> [@profile] | ak env import <file>
     ak doctor [--json]
     ak usage [<kind-or-cli>] [@profile] [-v] [--json] [--timeout SECONDS] [--no-color] (alias: ak status)
@@ -30,6 +32,8 @@ from common import AkError  # noqa: E402
 USAGE = """usage:
   ak <kind> [@profile] [--ask | --auto] [--trust-cwd] [-c | --continue | -r [id] | --resume [id] | -l] [--] [cli args…]
   ak run <kind> [@profile] [--cwd DIR] [--timeout SECONDS] [--output-format text|json] [--ask | --auto] [--trust-cwd] -- "<prompt>"
+  ak run <kind> --pick [--failover N] [--fallback KIND,KIND] [--owner ADDR] [--exclude @profile]... [the same options] -- "<prompt>"
+  ak fanout run --tasks FILE|- [--kind KIND] [--fallback KIND,KIND] [--base REF] [--max-parallel N] [--failover N] [--json] | ak fanout ls | ak fanout clean <run-id> [--discard]
   ak env <kind> [@profile] | ak env import <file>
   ak doctor [--json]
   ak usage [<kind-or-cli>] [@profile] [-v] [--json] [--timeout SECONDS] [--no-color] (alias: ak status)
@@ -150,6 +154,9 @@ def main(argv):
     if first == "ps":
         import sessions
         return sessions.main(model, rest, env)
+    if first == "fanout":
+        import fanout
+        return fanout.main(model, rest, env)
     if first == "last":
         import last
         return last.main(model, rest, env)
