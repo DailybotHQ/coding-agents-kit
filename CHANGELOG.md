@@ -13,6 +13,23 @@ permission posture changes.
 
 ## [Unreleased]
 
+### Added
+
+- **`ak ps [--json]`: the sessions that are running, joined to their
+  account.** Every interactive `ak <kind> [@profile]` now leaves one record
+  in the kit's state directory (`sessions/`, one `0600` file per session,
+  best effort — a failed write never changes a launch): the process id and
+  its start time, kind, CLI, provider, profile, directory, launch time,
+  posture and, inside Herdr, the pane id. `ak ps` lists the ones still
+  running, oldest first, and removes the records of those that ended; a
+  session counts as running only while its process id is alive with the
+  recorded start time. Each is joined to its account's capacity from the
+  usage cache alone (verdict, free share, reset, and the reading's age): no
+  vendor is queried and no login is touched. `--json` is the new, separately
+  versioned `sessions-v1` schema. An agent started without `ak`, and a
+  headless `ak run`, have no entry. Interface stays **1**; a launch's argv
+  and environment are unchanged. See [`docs/ps.md`](docs/ps.md).
+
 ## [1.5.2] - 2026-11-19
 
 A patch release with no runtime change: `ak` behaves exactly as in 1.5.1, and

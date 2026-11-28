@@ -96,4 +96,48 @@ sys.path.insert(0, sys.argv[2])
 import sessions
 doc = json.load(open(sys.argv[1]))
 sys.exit(0 if sessions.liveness(doc)[0] is False else 1)' "${rec}" "${ROOT}/lib"
+
+  # ak ps: the real launcher over a running session, the usage cache and no vendor request.
+  local schema="${ROOT}/docs/schema/sessions-v1.json" url requests status
+  ak_split -- ps --json; status=$?
+  expect_eq "ps cli: with nothing running it exits 0 with an empty list" "${status}:$(json_get "${BOX}/out" 'd["sessions"]')" "0:[]"
+  expect_eq "ps cli: ended records were removed as it read" "$(sessions_count)" 0
+  mkdir -p "${BOX}/home/.local/share/agentkit/profiles/claude/work"
+  local tok="planted-ps-work-0x1"      # a visibly fake login, as in the capacity scope
+  printf '{"claudeAiOauth":{"accessToken":"%s","expiresAt":99999999999999,"scopes":["user:profile"],"subscriptionType":"max"}}' "${tok}" \
+    > "${BOX}/home/.local/share/agentkit/profiles/claude/work/.credentials.json"
+  printf '{"/claude": {"json": {"five_hour": {"utilization": 70, "resets_at": "2099-01-01T00:00:00Z"}, "seven_day": {"utilization": 10, "resets_at": "2099-01-02T00:00:00Z"}}}}\n' > "${BOX}/routes.json"
+  usage_server_start "${BOX}/routes.json"
+  url="AGENTKIT_USAGE_URL_ANTHROPIC_OAUTH=http://127.0.0.1:${USAGE_PORT}/claude"
+  ak "${url}" -- usage claude @work >/dev/null          # one live read fills the cache
+  requests="$(wc -l < "${BOX}/server.log" | tr -d ' ')"
+  ak HERDR_ENV=1 HERDR_PANE_ID=w2:p9 AGENTKIT_HERDR_RESUME=0 FAKE_SLEEP=4 -- claude @work >/dev/null &
+  waiter=$!; tries=0
+  while [[ ${tries} -lt 40 ]]; do
+    ak_split "${url}" -- ps --json
+    [[ "$(json_get "${BOX}/out" 'len(d["sessions"])' 2>/dev/null)" == "1" \
+      && "$(ps -o command= -p "$(json_get "${BOX}/out" 'd["sessions"][0]["pid"]')" 2>/dev/null)" == *"${BOX}/bin/claude"* ]] && break
+    tries=$((tries + 1))
+    "${AK_PY}" -c 'import time; time.sleep(0.1)'
+  done
+  cp "${BOX}/out" "${BOX}/ps.json"
+  expect_eq "ps cli: the output matches docs/schema/sessions-v1.json" \
+    "$("${AK_PY}" "${ROOT}/tests/py/schema_check.py" "${schema}" "${BOX}/ps.json")" "valid"
+  expect_eq "ps cli: the running session with its account, posture and pane" \
+    "$(json_get "${BOX}/ps.json" '[[s["kind"], s["profile"], s["posture"], s["herdr_pane"], s["mode"], s["pid_verified"]] for s in d["sessions"]]')" \
+    '[["claude", "@work", "auto", "w2:p9", "interactive", true]]'
+  expect_eq "ps cli: joined to the cached reading (30% free, ok)" \
+    "$(json_get "${BOX}/ps.json" '[d["sessions"][0]["capacity"]["verdict"], d["sessions"][0]["capacity"]["headroom_pct"]]')" '["ok", 30]'
+  out="$(ak "${url}" -- ps)"
+  expect_has "ps cli: the table shows the same session" "${out}" "@work"
+  expect_has "ps cli: ... with its dated capacity" "${out}" "ok 30% free (read "
+  expect_eq "ps cli: ak ps made no request to the usage endpoint" "$(wc -l < "${BOX}/server.log" | tr -d ' ')" "${requests}"
+  expect_lacks "ps cli: no login value reaches its output" "$(cat "${BOX}/ps.json")${out}" "${tok}"
+  out="$(ak -- ps --nope)"; status=$?
+  expect_eq "ps cli: an unknown argument exits 2" "${status}" 2
+  wait "${waiter}" 2>/dev/null
+  usage_server_stop
+  ak_split -- ps --json
+  expect_eq "ps cli: when the CLI exits the session is gone" "$(json_get "${BOX}/out" 'd["sessions"]')" "[]"
+  expect_has "ps cli: ak --help lists the command" "$(ak -- --help)" "ak ps [--json]"
 }

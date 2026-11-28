@@ -116,6 +116,7 @@ def record(env, kind, profile_name, auto, now=None, pid=None, start=proc_start):
                "herdr_pane": pane_of(env)}
         path = os.path.join(directory(env), "%d-%d.json" % (pid, int(now * 1000)))
         state.write_json(path, doc)
+        sweep(env)
         return path
     except Exception:       # best effort by contract: nothing here may stop or change a launch
         return None
@@ -177,3 +178,166 @@ def liveness(doc, alive=_alive, start=proc_start):
     if current is None:
         return True, False
     return current == doc["proc_start"], True
+
+
+# ------------------------------------------------------------------ sweep
+
+SWEEP_AT = 64       # records on disk before a launch clears the ended ones
+
+
+def sweep(env, alive=_alive):
+    """Remove the records of processes that are gone, when many have piled
+    up (nobody ran `ak ps`). Liveness by id only: cheap, and it never
+    removes a record that could still be live. Best effort."""
+    try:
+        entries = read_all(env)
+        if len(entries) <= SWEEP_AT:
+            return 0
+        removed = 0
+        for path, doc in entries:
+            if doc is not None and not alive(doc["pid"]):
+                removed += _remove(path)
+        return removed
+    except Exception:       # best effort, like the record itself
+        return 0
+
+
+def _remove(path):
+    try:
+        os.unlink(path)
+        return 1
+    except OSError:
+        return 0
+
+
+# ------------------------------------------------------------------ ak ps
+
+SCHEMA = "sessions-v1"
+CAPACITY_MAX_AGE = state.MAX_MAX_AGE     # the oldest cached reading any command accepts (one day)
+
+USAGE = """usage: ak ps [--json]
+The agent sessions ak launched that are still running, oldest first: kind,
+profile, posture (ask or auto), the Herdr pane and the account's capacity.
+Read-only: capacity comes from the kit's usage cache alone (its age is
+shown), no vendor is queried and no login is touched. A session started
+without ak has no row; headless `ak run` processes are not listed.
+  --json   exactly one JSON object, schema sessions-v1
+Exit: 0 (also with no session) · 2 usage
+"""
+
+
+def live_sessions(env, alive=_alive, start=proc_start):
+    """[(record, verified)] of the sessions still running, oldest first; the
+    files of ended records are removed. Of several live records naming one
+    Herdr pane only the newest is kept (the others stay on disk: their
+    processes are alive)."""
+    kept = []
+    for path, doc in read_all(env):
+        if doc is None:             # not a record: left alone, never an error
+            continue
+        live, verified = liveness(doc, alive, start)
+        if not live:
+            _remove(path)
+            continue
+        kept.append((doc, verified))
+    newest = {}
+    for doc, _v in kept:
+        pane = doc["herdr_pane"]
+        if pane is not None and (pane not in newest or _order(doc) > _order(newest[pane])):
+            newest[pane] = doc
+    kept = [(doc, v) for doc, v in kept if doc["herdr_pane"] is None or newest[doc["herdr_pane"]] is doc]
+    return sorted(kept, key=lambda item: _order(item[0]))
+
+
+def _order(doc):
+    return (doc["started_at"], doc["pid"])
+
+
+def capacity_of(model, env, doc, now):
+    """The account's capacity from the usage cache alone: {verdict,
+    headroom_pct, resets_at, age_s}, or None when no reading is cached. The
+    verdict rule is ak capacity's; nothing is fetched."""
+    import capacity
+    import pick
+    row, age = state.cache_get(env, state.account_cli(doc["cli"], doc["provider"]), doc["profile"], now, CAPACITY_MAX_AGE)
+    if row is None:
+        return None
+    try:
+        low, critical = pick.thresholds(env)
+        caps = pick.parse_caps(env, model)
+    except Exception:       # a bad threshold or cap setting is ak capacity's to report, not a reason to hide sessions
+        low, critical, caps = pick.DEFAULT_LOW, pick.DEFAULT_CRITICAL, ()
+    try:
+        read = capacity.assess(row, {"target": doc["kind"], "model": None}, caps, low, critical, [], now)
+    except Exception:       # a cache file of an unexpected shape: no reading, never a crash
+        return None
+    return {"verdict": read["verdict"], "headroom_pct": read["headroom_pct"], "resets_at": read["resets_at"], "age_s": age}
+
+
+def document(model, env, now, alive=_alive, start=proc_start):
+    import common
+    import usage
+    rows = []
+    for doc, verified in live_sessions(env, alive, start):
+        rows.append({"pid": doc["pid"], "pid_verified": verified, "mode": "interactive", "kind": doc["kind"],
+                     "cli": doc["cli"], "provider": doc["provider"], "profile": doc["profile"], "cwd": doc["cwd"],
+                     "started_at": usage.iso_utc(doc["started_at"]), "posture": doc["posture"],
+                     "herdr_pane": doc["herdr_pane"], "capacity": capacity_of(model, env, doc, now)})
+    return {"schema": SCHEMA, "interface": common.INTERFACE, "generated_at": usage.iso_utc(now), "sessions": rows}
+
+
+def _span(seconds):
+    seconds = max(int(seconds), 0)
+    days, rem = divmod(seconds, 86400)
+    hours, rem = divmod(rem, 3600)
+    if days:
+        return "%dd %dh" % (days, hours)
+    if hours:
+        return "%dh %dm" % (hours, rem // 60)
+    return "%dm" % (rem // 60)
+
+
+def render_table(doc, now, home=None):
+    import usage
+    if not doc["sessions"]:
+        return "no running session launched through ak\n"
+    lines = [("PID", "KIND", "PROFILE", "POSTURE", "PANE", "CAPACITY", "UP", "DIRECTORY")]
+    for row in doc["sessions"]:
+        cap = row["capacity"]
+        if cap is None:
+            room = "-"
+        else:
+            free = "" if cap["headroom_pct"] is None else " %d%% free" % round(cap["headroom_pct"])
+            room = "%s%s (read %s ago)" % (cap["verdict"], free, _span(cap["age_s"]))
+        cwd = row["cwd"]
+        if home and (cwd == home or cwd.startswith(home.rstrip(os.sep) + os.sep)):
+            cwd = "~" + cwd[len(home.rstrip(os.sep)):]
+        lines.append((str(row["pid"]) + ("" if row["pid_verified"] else "?"), row["kind"], row["profile"], row["posture"],
+                      row["herdr_pane"] or "-", room, _span(now - usage.epoch_of(row["started_at"])), cwd))
+    widths = [max(len(line[i]) for line in lines) for i in range(len(lines[0]) - 1)]
+    out = ["  ".join([cell.ljust(width) for cell, width in zip(line, widths)] + [line[-1]]).rstrip() for line in lines]
+    return "\n".join(out) + "\n"
+
+
+def main(model, args, env, now=None, stdout=None):
+    import json
+    import sys
+    import usage
+    from common import AkError, EXIT_USAGE
+    stdout = stdout or sys.stdout
+    as_json = False
+    for arg in args:
+        if arg in ("-h", "--help"):
+            usage.emit(stdout, USAGE)
+            return 0
+        if arg == "--json":
+            as_json = True
+        else:
+            raise AkError("unknown argument '%s'. %s" % (arg, USAGE.splitlines()[0]), EXIT_USAGE)
+    now = time.time() if now is None else now
+    doc = document(model, env, now)
+    if as_json:
+        usage.emit(stdout, json.dumps(doc, indent=2, sort_keys=True) + "\n")
+    else:
+        usage.emit(stdout, render_table(doc, now, env.get("HOME") or env.get("USERPROFILE")))
+    return 0

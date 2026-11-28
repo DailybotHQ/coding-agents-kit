@@ -14,6 +14,7 @@
     ak install [<cli>…] [--all]
     ak update [<kind-or-cli>…] [--version VERSION] [--take-over] [--json]
     ak last [-c | -r] | ak last ls
+    ak ps [--json]
     ak --skill [setup | orchestrate] | --version | --help
 """
 
@@ -41,6 +42,7 @@ USAGE = """usage:
   ak install [<cli>…] [--all]
   ak update [<kind-or-cli>…] [--version VERSION] [--take-over] [--json]
   ak last [-c | -r] | ak last ls      (back to the last ak launch in this directory)
+  ak ps [--json]                      (the sessions ak launched that are still running, with their account's capacity)
   ak --skill [setup | orchestrate] | --version | --help
 
 Kinds: {kinds}
@@ -145,6 +147,9 @@ def main(argv):
     if first == "update":
         import update
         return update.main(model, rest, env)
+    if first == "ps":
+        import sessions
+        return sessions.main(model, rest, env)
     if first == "last":
         import last
         return last.main(model, rest, env)

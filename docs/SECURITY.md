@@ -147,6 +147,14 @@ profile and its headroom, nothing else.
   (no read-modify-write, safe under concurrent runs), pruned past the newest
   5000 per account. Read only by `ak usage` for its `advisory` block, which
   never reaches the usage cache, `ak capacity` or `ak pick`.
+- **Session records** (`<state>/sessions/`, `0600` files in a `0700`
+  directory): written by an interactive launch, read and pruned by `ak ps`.
+  They hold names, a directory, times and a process id — never a key, a
+  token, a session id, an account identity or the CLI's environment. `ak ps`
+  joins them to the usage cache only: it makes no request, refreshes no
+  login and writes nothing but the removal of ended records. The pane id is
+  taken from `HERDR_PANE_ID` only when `HERDR_ENV=1` and only when it has
+  the form of one.
 - **Accounts:** work moves only among the accounts you declared for the work,
   within each vendor's terms; no agent creates an account, renews a login or
   spends a Codex reset.
@@ -231,10 +239,11 @@ paths.
 | `~/.config/agentkit/env` (`AGENTKIT_ENV`) | your keys and settings (created once, never overwritten) | 600 |
 | `~/.config/agentkit/aliases.json` | alias definitions | 600 |
 | your shell rc | one guarded block (PATH + aliases) | unchanged |
-| `~/.local/state/agentkit/` (`AGENTKIT_STATE_DIR`) | `usage-cache/<cli>@<profile>.json` (usage numbers only), `leases/leases.json`, `launches.json` (per working directory: the kind, profile and posture of the last interactive launch, for `ak last`) | dirs 700, files 600 |
+| `~/.local/state/agentkit/` (`AGENTKIT_STATE_DIR`) | `usage-cache/<cli>@<profile>.json` (usage numbers only), `leases/leases.json`, `launches.json` (per working directory: the kind, profile and posture of the last interactive launch, for `ak last`), `sessions/<pid>-<time>.json` (one per running interactive session, for `ak ps`: process id and start time, kind, CLI, provider, profile, directory, time, posture, Herdr pane id; removed when the session has ended) | dirs 700, files 600 |
 | a CLI's own config | Codex overlay `<provider>.config.toml`, one provider in OpenCode's `opencode.json` / Pi's `models.json` — only when you launch that provider kind, inside the profile when one is used; one-time `.agentkit.bak` before the first change | 600 for files it creates |
 
 `ak usage`, `ak pick` and `ak capacity` write nothing but the usage cache;
+`ak ps` only removes the records of sessions that have ended;
 `ak lease` writes only the lease store. Neither do `ak setup probe`, `verify` and
 `docker` (stdout only); `docker --out FILE` creates one new file, mode 644.
 

@@ -138,6 +138,7 @@ ak claude-glm              # Claude Code routed to Z.AI GLM (key from ~/.config/
 ak claude --ask            # opt out for this launch: the CLI asks before acting
 ak claude -- @src/app.ts   # `--` sends everything after it to the CLI untouched
 ak usage                   # quota and usage of every account, one row each
+ak ps                      # the sessions ak launched that are still running, with their account
 ak run codex --cwd ~/src/api --timeout 900 --output-format json -- "fix the failing test"
 ```
 
@@ -266,6 +267,7 @@ the threat model is [docs/SECURITY.md](docs/SECURITY.md).
 - [Set up on any machine or container](docs/setup.md) — `ak setup`, the `agentkit-setup` skill, container recipes
 - [`ak usage`, `ak pick`, `ak capacity` and `ak lease`](docs/usage.md) — quota per account, reading the table, choosing an account, one account's room, the usage cache, leases ([usage-v1](docs/schema/usage-v1.json), [pick-v1](docs/schema/pick-v1.json), [capacity-v1](docs/schema/capacity-v1.json), [leases-v1](docs/schema/leases-v1.json))
 - [Orchestration](docs/orchestration.md) — several agents over several accounts: worktrees, failover, Herdr, Deep Work Plans
+- [`ak ps`](docs/ps.md) — the sessions that are running: account, posture, Herdr pane and capacity of each ([schema](docs/schema/sessions-v1.json))
 - [`ak doctor` and `ak env`](docs/doctor.md) — interface 1 outputs ([schema](docs/schema/doctor-v1.json))
 - [Install, `ak install`, aliases](docs/install.md)
 - [Threat model](docs/SECURITY.md) · [Testing](docs/TESTING_GUIDE.md) · [Changelog](CHANGELOG.md)

@@ -167,5 +167,190 @@ check("sessions read: damaged, foreign and malformed files are marked, never ret
 check("sessions read: a missing directory is no record, not an error",
       sessions.read_all(env_for({"AGENTKIT_STATE_DIR": os.path.join(TMP, "nowhere")})) == [])
 
+
+# ------------------------------------------------------------------ ak ps
+# Only live sessions, oldest first, ended records removed, one per Herdr
+# pane, joined to the usage cache alone.
+
+import io  # noqa: E402
+
+import capacity  # noqa: E402
+import common  # noqa: E402
+import state  # noqa: E402
+import usage  # noqa: E402
+from common import AkError  # noqa: E402
+
+PS_STATE = os.path.join(TMP, "ps-state")
+PS_ENV = env_for({"AGENTKIT_STATE_DIR": PS_STATE})
+PS_DIR = os.path.join(PS_STATE, "sessions")
+SCHEMA_FILE = os.path.join(ROOT, "docs", "schema", "sessions-v1.json")
+
+
+def sleeper():
+    return subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
+
+
+def plant(name, **fields):
+    doc = {"schema": sessions.RECORD_SCHEMA, "pid": os.getpid(), "proc_start": sessions.proc_start(os.getpid()),
+           "kind": "claude", "cli": "claude", "provider": None, "profile": "@work", "cwd": os.path.join(TMP, "repo"),
+           "started_at": int(NOW), "posture": "auto", "herdr_pane": None}
+    doc.update(fields)
+    state.write_json(os.path.join(PS_DIR, name + ".json"), doc)
+    return doc
+
+
+def ps(args=("--json",), env=None, now=NOW + 600):
+    out, saved = io.StringIO(), sys.stderr
+    sys.stderr = io.StringIO()
+    try:
+        try:
+            code = sessions.main(MODEL, list(args), env or PS_ENV, now=now, stdout=out)
+        except AkError as exc:
+            code = exc.code
+    finally:
+        sys.stderr = saved
+    return code, out.getvalue()
+
+
+def schema_valid(text):
+    path = os.path.join(TMP, "ps.json")
+    with open(path, "w") as handle:
+        handle.write(text)
+    proc = subprocess.run([sys.executable, os.path.join(HERE, "schema_check.py"), SCHEMA_FILE, path],
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    return proc.stdout.decode().strip()
+
+
+def reading(cli, profile, used5, used7, status="ok"):
+    wins = [] if status != "ok" else [
+        {"id": "5h", "label": "5-hour", "used_pct": used5, "resets_at": usage.iso_utc(NOW + 9000), "window_seconds": 18000},
+        {"id": "7d", "label": "7-day", "used_pct": used7, "resets_at": usage.iso_utc(NOW + 400000), "window_seconds": 604800}]
+    return {"cli": cli, "profile": profile, "kinds": [cli], "plan": "max", "status": status, "windows": wins,
+            "source": "fake", "reason": None, "error": None}
+
+
+code, out = ps()
+empty = json.loads(out)
+check("ps: with no session it prints an empty list and exits 0",
+      code == 0 and empty["sessions"] == [] and empty["schema"] == "sessions-v1" and empty["interface"] == 1
+      and empty["generated_at"] == usage.iso_utc(NOW + 600), out)
+check("ps: ... and that validates against docs/schema/sessions-v1.json", schema_valid(out) == "valid", schema_valid(out))
+check("ps: the table says so in words", ps(())[1] == "no running session launched through ak\n", ps(())[1])
+
+a, b, c = sleeper(), sleeper(), sleeper()
+gone = sleeper()
+gone.stdin.close()
+gone.wait()
+plant("1-old", pid=a.pid, proc_start=sessions.proc_start(a.pid), started_at=int(NOW) - 300, kind="codex", cli="codex",
+      profile="@default", posture="ask")
+plant("2-mine", started_at=int(NOW) - 100, herdr_pane="w1:p1")
+plant("3-glm", pid=b.pid, proc_start=sessions.proc_start(b.pid), started_at=int(NOW) - 50, kind="claude-glm",
+      provider="zai", profile="@default")
+plant("4-dead", pid=gone.pid, proc_start="whatever", started_at=int(NOW) - 400)
+plant("5-reused", pid=c.pid, proc_start="another-process-had-this-id", started_at=int(NOW) - 500)
+plant("6-pane-older", pid=c.pid, proc_start=sessions.proc_start(c.pid), started_at=int(NOW) - 200, herdr_pane="w1:p1",
+      kind="codex", cli="codex")
+with open(os.path.join(PS_DIR, "7-damaged.json"), "w") as handle:
+    handle.write("{ nope")
+state.cache_put(PS_ENV, reading("claude", "@work", 30, 20), NOW + 480)
+state.cache_put(PS_ENV, reading("zai", "@default", 95, 10), NOW + 590)
+
+calls = []
+real_get, real_fetch = usage.http_get, usage.fetch_all
+usage.http_get = lambda *a, **k: calls.append("http") or (200, b"{}")
+usage.fetch_all = lambda *a, **k: calls.append("fetch") or []
+cache_before = sorted((n, open(os.path.join(PS_STATE, "usage-cache", n)).read())
+                      for n in os.listdir(os.path.join(PS_STATE, "usage-cache")))
+code, out = ps()
+usage.http_get, usage.fetch_all = real_get, real_fetch
+doc = json.loads(out)
+rows = doc["sessions"]
+check("ps: only live sessions are listed, oldest first",
+      code == 0 and [(r["kind"], r["profile"]) for r in rows]
+      == [("codex", "@default"), ("claude", "@work"), ("claude-glm", "@default")], out)
+check("ps: the output validates against docs/schema/sessions-v1.json", schema_valid(out) == "valid", schema_valid(out))
+check("ps: each session carries exactly the documented keys",
+      all(sorted(r) == ["capacity", "cli", "cwd", "herdr_pane", "kind", "mode", "pid", "pid_verified", "posture", "profile",
+                        "provider", "started_at"] for r in rows), str(rows[:1]))
+check("ps: pid, mode, posture, pane, provider and the UTC launch time",
+      (rows[0]["pid"], rows[0]["mode"], rows[0]["posture"], rows[0]["herdr_pane"], rows[0]["provider"], rows[0]["started_at"])
+      == (a.pid, "interactive", "ask", None, None, usage.iso_utc(NOW - 300))
+      and rows[1]["herdr_pane"] == "w1:p1" and rows[2]["provider"] == "zai" and all(r["pid_verified"] for r in rows), str(rows))
+left = sorted(os.listdir(PS_DIR))
+check("ps: the record of a process that is gone is left out and its file removed", "4-dead.json" not in left, str(left))
+check("ps: a record whose process id now belongs to another process is ended and removed too",
+      "5-reused.json" not in left, str(left))
+check("ps: of two live sessions naming one Herdr pane only the newer is listed; the older file stays (its process lives)",
+      "6-pane-older.json" in left and [r["kind"] for r in rows if r["herdr_pane"] == "w1:p1"] == ["claude"], str(left))
+check("ps: a file that is not a record is skipped without an error and left alone", "7-damaged.json" in left, str(left))
+
+cap = rows[1]["capacity"]
+want = capacity.assess(reading("claude", "@work", 30, 20), {"target": "claude", "model": None}, (), 25, 10, [], NOW + 600)
+check("ps capacity: the verdict, headroom and reset are ak capacity's for the cached reading",
+      cap is not None and (cap["verdict"], cap["headroom_pct"], cap["resets_at"])
+      == (want["verdict"], want["headroom_pct"], want["resets_at"]) and cap["verdict"] == "ok", "%s vs %s" % (cap, want))
+check("ps capacity: it carries the age of that reading", cap is not None and cap["age_s"] == 120, str(cap))
+glm = rows[2]["capacity"]
+check("ps capacity: a provider kind is joined to the provider's reading, not the CLI's",
+      glm is not None and glm["verdict"] == "critical" and glm["age_s"] == 10, str(glm))
+check("ps capacity: an account with no cached reading has none", rows[0]["capacity"] is None, str(rows[0]))
+check("ps capacity: no vendor request and no live read is made", calls == [], str(calls))
+check("ps capacity: the usage cache is not written",
+      cache_before == sorted((n, open(os.path.join(PS_STATE, "usage-cache", n)).read())
+                             for n in os.listdir(os.path.join(PS_STATE, "usage-cache"))))
+_c, later = ps(now=NOW + 480 + state.MAX_MAX_AGE + 1)
+check("ps capacity: a reading older than a day is not used",
+      [r["capacity"] for r in json.loads(later)["sessions"] if r["kind"] == "claude"] == [None], later[:300])
+with open(os.path.join(PS_STATE, "usage-cache", "claude@work.json"), "w") as handle:
+    json.dump({"schema": state.CACHE_SCHEMA, "cached_at": int(NOW + 480),
+               "row": dict(reading("claude", "@work", 30, 20), windows=[{"id": "5h", "used_pct": "lots"}])}, handle)
+code, odd = ps()
+check("ps capacity: a cache file of an unexpected shape is no reading, never a crash",
+      code == 0 and [r["capacity"] for r in json.loads(odd)["sessions"] if r["kind"] == "claude"] == [None], odd[:300])
+state.cache_put(PS_ENV, reading("claude", "@work", 30, 20), NOW + 480)
+bad_env = dict(PS_ENV, AGENTKIT_CAPACITY_LOW="not-a-number")
+code, tolerant = ps(env=bad_env)
+check("ps capacity: a bad threshold setting does not hide the sessions", code == 0 and len(json.loads(tolerant)["sessions"]) == 3)
+check("ps: no key value reaches the output", PLANTED not in out and PLANTED not in ps(())[1])
+
+unverified = json.loads(json.dumps(sessions.document(MODEL, PS_ENV, NOW + 600, start=lambda pid: None)))
+check("ps: where the start time cannot be read the session is listed as unverified",
+      len(unverified["sessions"]) == 3 and not any(r["pid_verified"] for r in unverified["sessions"]), str(unverified))
+
+code, table = ps(())
+lines = table.splitlines()
+check("ps table: a header and one line per session",
+      code == 0 and lines[0].split()[:5] == ["PID", "KIND", "PROFILE", "POSTURE", "PANE"] and len(lines) == 4, table)
+check("ps table: the account, posture, pane and dated capacity of a session",
+      any(str(os.getpid()) in line and "claude" in line and "@work" in line and "auto" in line and "w1:p1" in line
+          and "ok" in line and "(read 2m ago)" in line for line in lines), table)
+check("ps table: a session without a cached reading shows a dash, never a guess",
+      any(str(a.pid) in line and " ask " in line and "  -  " in line for line in lines), table)
+check("ps: an unknown argument is a usage error (exit 2)", ps(("--bogus",))[0] == common.EXIT_USAGE)
+check("ps: --help prints the grammar and exits 0", ps(("--help",))[0] == 0 and "ak ps [--json]" in ps(("--help",))[1])
+
+for proc in (a, b, c):
+    proc.stdin.close()
+    proc.wait()
+code, out = ps()
+after = json.loads(out)["sessions"]
+check("ps: when the processes end, their sessions are gone and so are their files",
+      [r["pid"] for r in after] == [os.getpid()] and sorted(os.listdir(PS_DIR)) == ["2-mine.json", "7-damaged.json"],
+      "%s %s" % (after, sorted(os.listdir(PS_DIR))))
+
+# the sweep: ended records do not pile up when nobody runs ak ps
+SW_STATE = os.path.join(TMP, "sweep-state")
+SW_ENV = env_for({"AGENTKIT_STATE_DIR": SW_STATE})
+dead = gone.pid
+for i in range(sessions.SWEEP_AT):
+    sessions.record(SW_ENV, MODEL.kind("codex"), "w", True, now=NOW + i, pid=dead)
+count_before = len(os.listdir(os.path.join(SW_STATE, "sessions")))
+sessions.record(SW_ENV, MODEL.kind("claude"), "work", True, now=NOW + 1000)
+names = os.listdir(os.path.join(SW_STATE, "sessions"))
+check("sessions sweep: up to %d records nothing is removed at launch" % sessions.SWEEP_AT, count_before == sessions.SWEEP_AT,
+      str(count_before))
+check("sessions sweep: past that, a launch clears the records of processes that are gone and keeps the live one",
+      len(names) == 1 and names[0].startswith("%d-" % os.getpid()), str(names))
+
 if FAILS:
     sys.exit(1)
