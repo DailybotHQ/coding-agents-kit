@@ -195,6 +195,22 @@ scope_fanout() {
   fanout_run -- fanout run --tasks "${tasks}" --json; status=$?
   expect_eq "fanout plan: a task's own exclude keeps its lane off that account" "${status}:$(json_get "${BOX}/out" 'd["lanes"][0]["profile"]')" "0:@b"
 
+  # --- the model policy reaches every lane ---------------------------------------------
+  printf '[claude]\ndefault = "sonnet"\n[claude.classes]\nreasoning = "opus"\n' > "${BOX}/models.toml"
+  "${AK_PY}" -c 'import json, sys; json.dump({"tasks": [{"id": "think", "prompt": "x", "kind": "claude", "class": "reasoning"}, {"id": "do", "prompt": "y", "kind": "claude"}]}, open(sys.argv[1], "w"))' "${tasks}"
+  : > "${BOX}/log"
+  fanout_run AGENTKIT_MODELS="${BOX}/models.toml" -- fanout run --tasks "${tasks}" --max-parallel 1 --json; status=$?
+  expect_eq "fanout models: a task's class and the policy default reach the lanes' CLIs" \
+    "${status}:$(grep -A1 '^ARG=--model$' "${BOX}/log" | grep -v -- '--model' | sed -n 's/^ARG=//p' | sort | tr '\n' ' ')" "0:opus sonnet "
+  printf '[claude]\ndeny = ["*"]\ndefault = "sonnet"\n' > "${BOX}/models.toml"
+  before="$(fanout_side_effects)"
+  fanout_run AGENTKIT_MODELS="${BOX}/models.toml" -- fanout run --tasks "${tasks}" --json; status=$?
+  expect_eq "fanout models: a lane the policy refuses stops the run (exit 2) before anything is created" \
+    "${status}:$(fanout_side_effects)" "2:${before}"
+  "${AK_PY}" -c 'import json, sys; json.dump({"tasks": [{"id": "a", "prompt": "x", "kind": "claude", "class": "thinking"}]}, open(sys.argv[1], "w"))' "${tasks}"
+  fanout_run -- fanout run --tasks "${tasks}" --json; status=$?
+  expect_eq "fanout models: an unknown class in a task is a usage error" "${status}" 2
+
   # --- the declared pool ---------------------------------------------------------
   fanout_tasks "${tasks}" claude one two
   fanout_run -- fanout run --tasks "${tasks}" --only @b --max-parallel 1 --json; status=$?

@@ -55,7 +55,7 @@ SCOPED = re.compile(r"^(5h|7d)-(.+)$")
 
 USAGE = """usage: ak pick <kind-or-cli> [@profile] [--model NAME] [--need WIN:PCT]... [--reserve PCT]
                [--count N] [--exclude @profile]... [--only @a,@b] [--allow-unknown] [--owner ADDR [--reuse @profile]...]
-               [--max-age S] [--json] [--timeout SECONDS]
+               [--class C] [--max-age S] [--json] [--timeout SECONDS]
        ak pick --kinds KIND,KIND,... [--model-for KIND=NAME]... [the same flags] [--json]
 The account(s) with the most usable headroom for a kind, from the same rows as
 ak usage (read-only: no login is refreshed, no reset is spent).
@@ -64,6 +64,10 @@ ak usage (read-only: no login is refreshed, no reset is spent).
                     pick-v2 with the exact launch argv). No positional target.
   --model-for K=N   with --kinds: the model for one kind of the list (its
                     model-scoped windows govern; the launch argv carries it)
+  --class C         reasoning or execution: the model the model policy names for
+                    it governs (docs/models.md); with --kinds the launch argv
+                    carries --class, and a kind the policy refuses is skipped
+  --class-for K=C   with --kinds: the class for one kind of the list
   --model NAME      model-scoped weekly windows of that model also govern (fable, opus, ...)
   --need WIN:PCT    the window with id WIN (5h, 7d, 7d-fable) must keep PCT% free
   --reserve PCT     keep PCT% of every window of 7 days or more unused (default 10, max 50)
@@ -402,7 +406,7 @@ def parse_args(args):
     opts = {"target": None, "profile": None, "model": None, "needs": [], "reserve": DEFAULT_RESERVE,
             "count": 1, "exclude": [], "only": None, "allow_unknown": False, "json": False, "timeout": None,
             "owner": None, "reuse": [], "max_age": state.DEFAULT_MAX_AGE,
-            "kinds": [], "model_for": {}}
+            "kinds": [], "model_for": {}, "klass": None, "class_for": {}}
 
     def value(i, flag):
         if i >= len(args):
@@ -471,6 +475,17 @@ def parse_args(args):
                or any(not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,30}", k) for k in kinds_list):
                 raise AkError("--kinds takes a comma list of distinct kinds, e.g. claude,codex,grok")
             opts["kinds"] = kinds_list
+        elif arg == "--class":
+            i += 1
+            import models
+            opts["klass"] = models.check_class(value(i, arg))
+        elif arg == "--class-for":
+            i += 1
+            import models
+            match = re.fullmatch(r"([a-z0-9][a-z0-9-]{0,30})=([a-z]+)", value(i, arg))
+            if not match:
+                raise AkError("--class-for takes KIND=CLASS, e.g. claude=reasoning")
+            opts["class_for"][match.group(1)] = models.check_class(match.group(2))
         elif arg == "--model-for":
             i += 1
             match = re.fullmatch(r"([a-z0-9][a-z0-9-]{0,30})=([^\s-][^\s]*)", value(i, arg))
@@ -503,6 +518,11 @@ def parse_args(args):
         raise AkError("--kinds replaces the positional target; pass one or the other. See: ak pick --help")
     if opts["kinds"] and opts["profile"] is not None:
         raise AkError("--kinds chooses across kinds; a pinned @profile applies to one. See: ak pick --help")
+    if opts["class_for"] and not opts["kinds"]:
+        raise AkError("--class-for needs --kinds (it names one kind of the list). See: ak pick --help")
+    for k in opts["class_for"]:
+        if k not in opts["kinds"]:
+            raise AkError("--class-for names '%s', which is not in --kinds. See: ak pick --help" % k)
     if opts["model_for"] and not opts["kinds"]:
         raise AkError("--model-for needs --kinds (it names one kind of the list). See: ak pick --help")
     if opts["kinds"] and opts["count"] != 1:
@@ -572,12 +592,15 @@ def _render_kinds_json(opts, index, kind, winner, leases, soonest, now, env):
                          "expires_at": rec.get("expires_at"), "kind": rec.get("kind")}
             break
     model = opts["model_for"].get(kind) or opts["model"]
+    klass = (opts["class_for"].get(kind) or opts["klass"]) if kind else None
     # Head-level --model (before any --): the value goes through the CLI's
     # model_flag mapping, the models allowlist and the leading-dash check in
     # lib/launch.py — a bare `ak ... -- --model x` tail would bypass all three.
     argv = ["ak", kind, winner["profile"]]
     if model:
         argv += ["--model", model]
+    elif klass:
+        argv += ["--class", klass]      # the kit resolves it at launch, by the developer's policy
     if permissions == "ask":
         # The argv carries the opt-out itself: run in a pane that does not
         # inherit AGENTKIT_PERMISSIONS, it still asks — launch.permissions
@@ -593,6 +616,7 @@ def _render_kinds_json(opts, index, kind, winner, leases, soonest, now, env):
         "cli": winner["cli"],
         "profile": winner["profile"],
         "model": model,
+        "class": klass,
         "headroom_pct": winner["headroom_pct"],
         "binding_window": winner.get("binding_window"),
         "resets_at": winner.get("resets_at"),
@@ -622,6 +646,12 @@ def _pick_kinds(model, opts, env, now, stdout):
     misses = []
     rows_seen = False
     for index, kind in enumerate(opts["kinds"]):
+        klass = opts["class_for"].get(kind) or opts["klass"]
+        try:
+            governing = class_model(model, opts, env, kind, klass)
+        except AkError as exc:
+            misses.append("%s: the model policy refuses it (%s)" % (kind, exc))     # the next kind may still serve
+            continue
         rows = one_per_profile(model, usage.filter_rows(model, usage.enumerate_rows(model, env), kind, None), kind)
         if not rows:
             misses.append("%s: no profile or login" % kind)
@@ -630,7 +660,7 @@ def _pick_kinds(model, opts, env, now, stdout):
         results = usage.mark_defaults(model, usage.fetch_cached(rows, env, opts["timeout"], now, opts["max_age"]), env)
         results = [{k: v for k, v in r.items() if not k.startswith("_")} for r in results]
         chosen, candidates, kind_soonest = choose(
-            results, opts["model_for"].get(kind) or opts["model"], opts["reserve"], opts["needs"],
+            results, governing, opts["reserve"], opts["needs"],
             1, opts["exclude"], opts["allow_unknown"], now, caps, leases, opts["owner"], low, (), critical, pool)
         if kind_soonest and (soonest is None or kind_soonest < soonest):
             soonest = kind_soonest
@@ -653,6 +683,19 @@ def _pick_kinds(model, opts, env, now, stdout):
     return EXIT_NONE
 
 
+def class_model(model, opts, env, kind, klass):
+    """The model whose windows govern a pick with a class: the caller's own
+    --model / --model-for when given, else the model policy's model for the
+    class. Raises AkError when the policy refuses the kind."""
+    explicit = opts["model_for"].get(kind) or opts["model"]
+    if klass is None:
+        return explicit
+    import models
+    if model.canonical(kind) not in model.kinds:
+        raise AkError("--class needs a kind (not a CLI or provider name), e.g. ak pick claude --class reasoning")
+    return models.resolve(model, kind, env, explicit, klass)
+
+
 def select(model, opts, env, now):
     """ak pick's choice for parsed single-kind options: (chosen, candidates,
     soonest), or None when no profile or login matches the target. The one
@@ -671,7 +714,8 @@ def select(model, opts, env, now):
         low, critical = DEFAULT_LOW, DEFAULT_CRITICAL   # only the verdict uses them: never break ak pick
     results = usage.mark_defaults(model, usage.fetch_cached(rows, env, opts["timeout"], now, opts["max_age"]), env)
     results = [{k: v for k, v in r.items() if not k.startswith("_")} for r in results]
-    return choose(results, opts["model"], opts["reserve"], opts["needs"], opts["count"],
+    governing = class_model(model, opts, env, opts["target"], opts["klass"]) if opts["klass"] else opts["model"]
+    return choose(results, governing, opts["reserve"], opts["needs"], opts["count"],
                   opts["exclude"], opts["allow_unknown"], now, caps,
                   lease.active(env, now), opts["owner"], low, opts["reuse"], critical, pool_of(opts, env))
 

@@ -243,6 +243,26 @@ run_failover() {
   expect_has "run schema: a reason outside the closed set does not validate" \
     "$("${AK_PY}" "${ROOT}/tests/py/schema_check.py" "${envschema}" "${BOX}/env-bad.json")" "not in"
 
+  # The model policy on headless runs.
+  local policy="${BOX}/models.toml"
+  printf '[claude]\ndefault = "sonnet"\ndeny = ["haiku"]\n[claude.classes]\nreasoning = "opus"\n' > "${policy}"
+  failover_prime 10 50
+  : > "${BOX}/log"
+  ak_split "${base[@]}" AGENTKIT_MODELS="${policy}" -- run claude --pick --class reasoning --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run models: --class puts the class's model first in the CLI's argv" "${status}:$(logged_argv | cut -d'|' -f1-2)" "0:--model|opus"
+  ak_split "${base[@]}" AGENTKIT_MODELS="${policy}" -- run claude @a --cwd "${repo}" --output-format json -- "do it"
+  expect_eq "run models: with no class the policy default is passed" "$(logged_argv | cut -d'|' -f1-2)" "--model|sonnet"
+  : > "${BOX}/log"
+  ak_split "${base[@]}" AGENTKIT_MODELS="${policy}" -- run claude --pick --model haiku --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run models: a denied model is exit 2 before any attempt; the CLI never starts" \
+    "${status}:$(json_get "${BOX}/out" '[d["exit"], "attempts" in d]'):$(grep -c '^CLI=' "${BOX}/log")" "2:[2, false]:0"
+  ak_split "${base[@]}" AGENTKIT_MODELS="${policy}" -- run grok --model grok-4.6 -- "do it"; status=$?
+  expect_eq "run models: headless, a model for a CLI whose model flag ak does not know is a usage error" "${status}" 2
+  ak_split "${base[@]}" -- run claude @a --cwd "${repo}" --output-format json -- "do it"
+  expect_lacks "run models: without a policy file no model is added" "$(logged_argv)" "--model"
+  ak_split "${base[@]}" -- run claude @a --class thinking -- "do it"; status=$?
+  expect_eq "run models: an unknown class is a usage error" "${status}" 2
+
   # The declared pool.
   failover_prime 10 50
   ak_split "${base[@]}" -- run claude --pick --only @b --cwd "${repo}" --output-format json -- "do it"; status=$?

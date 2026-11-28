@@ -15,6 +15,7 @@
     "kind": { "type": ["string", "null"], "description": "The winning kind as given in --kinds." },
     "cli": { "type": ["string", "null"] },
     "profile": { "type": ["string", "null"], "pattern": "^@[a-z0-9._-]{1,32}$", "description": "Null only on the no-qualifier form." },
+    "class": { "type": ["string", "null"], "enum": ["reasoning", "execution", null], "description": "--class-for for the winning kind, else --class, else null. The launch argv carries --class (not a model) unless a model was asked for, so the developer's model policy decides at launch." },
     "model": { "type": ["string", "null"], "description": "--model-for for the winning kind, else --model, else null; resolved at launch, not here. A dash-leading value is refused at parse time." },
     "headroom_pct": { "type": ["number", "null"] },
     "binding_window": { "type": ["string", "null"] },

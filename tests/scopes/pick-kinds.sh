@@ -62,6 +62,21 @@ PY
   ak_split "${url}" AGENTKIT_POOL=@bad/name -- pick claude; status=$?
   expect_eq "pick pool: a bad AGENTKIT_POOL is a usage error" "${status}" 2
 
+  # The model policy: --class rides the launch argv; a kind the policy refuses is skipped.
+  printf '[claude.classes]\nreasoning = "opus"\n[claude-glm]\nfloor = "9"\ndefault = "glm-5.4"\n' > "${BOX}/models.toml"
+  ak_split "${url}" AGENTKIT_MODELS="${BOX}/models.toml" -- pick --kinds claude --class reasoning --json; status=$?
+  expect_eq "pick models: with --class the launch argv carries --class, not a model" \
+    "${status}:$(json_get "${BOX}/out" '[d["class"], d["model"], d["launch"]["argv"]]')" '0:["reasoning", null, ["ak", "claude", "@work", "--class", "reasoning"]]'
+  ak_split "${url}" AGENTKIT_MODELS="${BOX}/models.toml" ZAI_CODING_API_KEY=planted-zai-models -- pick --kinds claude-glm,claude --class execution --class-for claude=execution --json; status=$?
+  expect_eq "pick models: a kind the policy refuses (below its floor) is skipped for the next" \
+    "${status}:$(json_get "${BOX}/out" '[d["kind"], d["class"]]')" '0:["claude", "execution"]'
+  ak_split "${url}" -- pick claude --class thinking; status=$?
+  expect_eq "pick models: an unknown class is a usage error" "${status}" 2
+  ak_split "${url}" -- pick claude --class-for claude=reasoning; status=$?
+  expect_eq "pick models: --class-for without --kinds is a usage error" "${status}" 2
+  out="$("${AK_PY}" "${ROOT}/tests/py/schema_check.py" "${ROOT}/docs/schema/pick-v2.json" <(ak "${url}" AGENTKIT_MODELS="${BOX}/models.toml" -- pick --kinds claude --class reasoning --json))"
+  expect_eq "pick models: the answer with a class matches pick-v2" "${out}" "valid"
+
   # permissions reflects the ask opt-out when the pick itself runs with it —
   # including the case-normalized form the launch itself accepts, and an
   # invalid value is a usage error, never a silently wrong mode.

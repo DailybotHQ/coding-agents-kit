@@ -62,7 +62,7 @@ GIT_TIMEOUT = 120
 # and no such word may appear in the kit's code (tests/scopes/permissions.sh).
 GIT_DISCARD = "-f"
 LEASE_WAIT = 10.0       # seconds a lane's start waits for its lease to show before the next lane starts
-TASK_KEYS = ("id", "prompt", "kind", "timeout", "exclude")
+TASK_KEYS = ("id", "prompt", "kind", "timeout", "exclude", "class")
 PREFIX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$")
 LABEL_MAX = 80
 MAX_TASK_TIMEOUT = 86400
@@ -100,7 +100,8 @@ an account ak pick chooses, in parallel; prints one result per lane.
   --only @a,@b      lanes use only these profiles (default: AGENTKIT_POOL when set)
   --branch-prefix P lanes on P/<id> instead of ak/<run-id>/<id> (refused if one exists)
   --label TEXT      a label echoed in the result and the record (e.g. the plan's id)
-A task may also carry "timeout" (seconds) and "exclude" (["@profile", ...]).
+  --class C         every lane's model is the model policy's model for C (reasoning, execution)
+A task may also carry "timeout" (seconds), "exclude" (["@profile", ...]) and "class".
   --ask             opt out of autonomy for every lane (also AGENTKIT_PERMISSIONS=ask)
   --json            exactly one JSON object, schema fanout-v1
 It never merges, pushes or rebases: run your gate in each worktree, merge what passes.
@@ -162,13 +163,13 @@ def facts(env, worktree, base):
 
 def parse_run(args):
     opts = {"tasks": None, "kind": None, "fallback": [], "base": "HEAD", "max_parallel": None, "branch_prefix": None,
-            "label": None,
+            "label": None, "klass": None,
             "failover": DEFAULT_FAILOVER, "timeout": None, "owner": None, "worktrees": None, "ask": False, "only": None,
             "trust_cwd": False, "json": False}
     valued = {"--tasks": "tasks", "--kind": "kind", "--fallback": "fallback", "--base": "base",
               "--max-parallel": "max_parallel", "--failover": "failover", "--timeout": "timeout",
               "--owner": "owner", "--worktrees": "worktrees", "--only": "only", "--branch-prefix": "branch_prefix",
-              "--label": "label"}
+              "--label": "label", "--class": "klass"}
     i = 0
     while i < len(args):
         arg = args[i]
@@ -222,6 +223,9 @@ def _value(flag, text):
             return lease.check_owner(text)
         except AkError as exc:
             raise AkError(str(exc), EXIT_USAGE)
+    if flag == "--class":
+        import models
+        return models.check_class(text)
     if flag == "--branch-prefix":
         prefix = text.rstrip("/")
         if not valid_prefix(prefix):
@@ -304,7 +308,14 @@ def read_tasks(source, model, default_kind, fallback, stdin=None):
                 raise AkError("task '%s': %s" % (tid, exc), EXIT_USAGE)
             if label not in labels:
                 labels.append(label)
-        out.append({"id": tid, "prompt": prompt, "kind": kind, "timeout": timeout, "exclude": labels})
+        klass = task.get("class")
+        if klass is not None:
+            import models
+            try:
+                models.check_class(klass)
+            except AkError as exc:
+                raise AkError("task '%s': %s" % (tid, exc), EXIT_USAGE)
+        out.append({"id": tid, "prompt": prompt, "kind": kind, "timeout": timeout, "exclude": labels, "class": klass})
     return out
 
 
@@ -324,7 +335,7 @@ class Run(object):
             else os.path.join(self.directory, "wt")
         self.lanes = [{"id": t["id"], "kind": t["kind"], "prompt": t["prompt"],
                        "branch": branch_name(run_id, t["id"], opts.get("branch_prefix")),
-                       "timeout": t.get("timeout"), "exclude": list(t.get("exclude") or []),
+                       "timeout": t.get("timeout"), "exclude": list(t.get("exclude") or []), "class": t.get("class"),
                        "worktree": os.path.join(trees, t["id"]), "log": os.path.join(self.directory, t["id"] + ".log"),
                        "created": False, "state": "pending", "result": None} for t in tasks]
         self.lock = threading.Lock()            # the record and the lanes' states
@@ -385,6 +396,9 @@ def run_argv(run, lane, moves_left=None):
         argv += ["--timeout", ("%g" % timeout)]
     elif opts["timeout"]:
         argv += ["--timeout", opts["timeout"]]
+    klass = lane.get("class") or opts.get("klass")
+    if klass:
+        argv += ["--class", klass]
     for label in lane.get("exclude") or []:
         if label not in run.spent:
             argv += ["--exclude", label]
@@ -598,6 +612,11 @@ def execute(model, opts, env, cwd=None, now=None, stdin=None):
     code, base = git(env, repo, "rev-parse", "-q", "--verify", "%s^{commit}" % opts["base"])
     if code != 0 or not base:
         raise AkError("--base %s is not a commit in this repository" % opts["base"], EXIT_USAGE)
+    import models
+    for task in tasks:
+        # Before anything is created: a lane the model policy would refuse is refused here.
+        for kind in [task["kind"]] + [model.canonical(k) for k in opts["fallback"]]:
+            models.resolve(model, kind, env, None, task.get("class") or opts.get("klass"), headless=True)
     if opts.get("branch_prefix"):
         # Before anything is created: a lane never takes over a branch that already exists.
         taken = [t["id"] for t in tasks

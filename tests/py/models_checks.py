@@ -122,5 +122,24 @@ for label, text, needle in (
     got, err = resolve("claude")
     check("file: %s is a usage error naming the file" % label, err and err[0] == 2 and FILE in err[1] and needle in err[1], str(err))
 
+
+# ak run decides each kind's model before any attempt; a fallback kind gets its own table's model.
+import run  # noqa: E402
+
+policy('[claude.classes]\nreasoning = "opus"\n[codex.classes]\nreasoning = "gpt-5.2"\n')
+opts = run.Options()
+opts.klass = "reasoning"
+run.resolve_models(MODEL, opts, ENV, ["claude", "codex", "claude-glm"])
+check("run: each kind of a run resolves its own class model (claude-glm inherits claude's table)",
+      opts.models == {"claude": "opus", "codex": "gpt-5.2", "claude-glm": "opus"}, str(opts.models))
+policy('[codex]\ndeny = ["*"]\ndefault = "x"\n')
+opts = run.Options()
+try:
+    run.resolve_models(MODEL, opts, ENV, ["claude", "codex"])
+    refused = None
+except AkError as exc:
+    refused = exc.code
+check("run: one kind of the run that the policy refuses stops the whole run before it starts (exit 2)", refused == 2, str(refused))
+
 if FAILS:
     sys.exit(1)
