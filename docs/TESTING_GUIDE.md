@@ -46,6 +46,7 @@ when nothing failed.
 | `install.sh`, `install.ps1`, `win/`, `lib/env.template`, `ak install` (`lib/installer.py`, verification checks in `tests/py/install_checks.py`) | `install` (+ `kinds` for the install data in `providers.toml`) |
 | `ak run` token metering (`lib/run.py` envelope, the `run.tokens` tables in `providers.toml`, `lib/state.py` samples, `docs/run.md`) | `run` (envelope contract, per-CLI extraction, null-never-imputed, aggregation), `usage` (the `advisory` sums, coverage, the writer, the cache boundary: capacity and pick never see `advisory`) |
 | `ak update` (`lib/update.py`, `docs/schema/update-v1.json`, the `install.latest` tables in `providers.toml`) | `update` (discovery, verification, shadowed installs, take-over of vendor links, the re-pin and its rollback, `update-v1`; runs through the installed copy so the write-back lands in the sandbox), `install` (the shared channels), `kinds` (the `latest` validation) |
+| The model policy (`lib/models.py`, the `--model` / `--class` resolution in `lib/launch.py`, `lib/run.py`, `lib/pick.py`, `lib/fanout.py`; checks in `tests/py/models_checks.py`) | `dispatch` (the file, the order, deny and floor, CLIs without a model flag, interactive launches), `run`, `pick-kinds`, `fanout` (the other launch paths) |
 | `ak alias` (`lib/aliases.py`), the rc block, the `classic` preset | `aliases` |
 | `skills/agentkit/` | `skill` |
 | `ak profiles hooks` (`lib/hooks.py`) | `hooks` |
