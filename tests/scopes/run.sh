@@ -27,6 +27,199 @@ envelope_field() {
   json_get "${BOX}/out" "$1"
 }
 
+# --- ak run --pick and failover -------------------------------------------------
+# Two Claude accounts (@a roomier than @b) read from the loopback usage
+# endpoint; FAKE_FAIL_FOR makes one account's CLI fail while the other
+# answers. An account is "spent" when a fresh reading shows a full window.
+
+# failover_routes <5h used by @a> <5h used by @b>
+failover_routes() {
+  "${AK_PY}" - "${BOX}/routes.json" "$1" "$2" <<'PY'
+import json, sys
+path, a, b = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+def c(u):
+    return {"json": {"five_hour": {"utilization": u, "resets_at": "2099-01-01T00:00:00Z"},
+                     "seven_day": {"utilization": 10, "resets_at": "2099-01-05T00:00:00Z"}}}
+json.dump({"/claude": {"by_bearer": {"planted-fo-a-0x1": c(a), "planted-fo-b-0x1": c(b)}}}, open(path, "w"))
+PY
+}
+
+# failover_prime <a> <b> — what ak pick will believe (a fresh cache), then
+# failover_routes <a> <b> sets what a fresh reading will say.
+failover_prime() {
+  failover_routes "$1" "$2"
+  ak "${FO_URL}" -- usage claude >/dev/null
+}
+
+failover_attempts() {
+  json_get "${BOX}/out" '[[a["profile"], a["exit"], a["reason"]] for a in d["attempts"]]'
+}
+
+failover_git() {
+  ( cd "$1" && env -i HOME="${BOX}/home" PATH="${BASE_PATH}" GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=kit GIT_AUTHOR_EMAIL=kit@example.invalid \
+      GIT_COMMITTER_NAME=kit GIT_COMMITTER_EMAIL=kit@example.invalid git "${@:2}" ) >/dev/null 2>&1
+}
+
+run_failover() {
+  local status out repo plain name tok dir pid lease_seen tries
+  box_new run-failover claude
+  box_posture ask
+  for name in a b; do
+    tok="planted-fo-${name}-0x1"; dir="${BOX}/home/.local/share/agentkit/profiles/claude/${name}"
+    mkdir -p "${dir}"
+    printf '{"claudeAiOauth":{"accessToken":"%s","expiresAt":99999999999999,"scopes":["user:profile"],"subscriptionType":"max"}}' "${tok}" > "${dir}/.credentials.json"
+    printf '{"oauthAccount":{"emailAddress":"x"}}\n' > "${dir}/.claude.json"
+  done
+  repo="${BOX}/repo"; plain="${BOX}/plain"
+  mkdir -p "${repo}" "${plain}"
+  failover_git "${repo}" init -q .
+  echo base > "${repo}/README"
+  failover_git "${repo}" add README
+  failover_git "${repo}" commit -q -m base
+  failover_routes 10 50
+  usage_server_start "${BOX}/routes.json"
+  FO_URL="AGENTKIT_USAGE_URL_ANTHROPIC_OAUTH=http://127.0.0.1:${USAGE_PORT}/claude"
+  local -a base=("${FO_URL}" FAKE_MODE=headless "FAKE_LOG=${BOX}/log")
+
+  # The choice is ak pick's own.
+  failover_prime 10 50
+  : > "${BOX}/log"
+  ak_split "${base[@]}" FAKE_RESULT="picked" -- run claude --pick --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run pick: runs on the account ak pick names" \
+    "${status}:$(json_get "${BOX}/out" 'd["profile"]'):$(ak "${FO_URL}" -- pick claude | awk '{print $2}')" "0:@a:@a"
+  expect_eq "run pick: one attempt, no reason, no failover" "$(failover_attempts)|$(json_get "${BOX}/out" 'd["failover"]')" '[["@a", 0, null]]|null'
+  expect_eq "run pick: the envelope's own fields describe that attempt" \
+    "$(json_get "${BOX}/out" '[d["kind"], d["exit"], d["result_text"], d["cli_exit"], sorted(d["attempts"][0])]')" \
+    '["claude", 0, "picked", 0, ["cli_exit", "duration_s", "exit", "kind", "profile", "reason"]]'
+  out="$(logged_argv)|$(logged_field CLAUDE_CONFIG_DIR)"
+  : > "${BOX}/log"
+  ak_split "${base[@]}" -- run claude @a --cwd "${repo}" --output-format json -- "do it"
+  expect_eq "run pick: the CLI receives exactly what a named @profile run gives it" "${out}" "$(logged_argv)|$(logged_field CLAUDE_CONFIG_DIR)"
+  expect_eq "run pick: without --pick the envelope has no attempts and no failover key" \
+    "$(json_get "${BOX}/out" '["attempts" in d, "failover" in d]')" '[false, false]'
+  ak_split "${base[@]}" AGENTKIT_PROFILE=b -- run claude --pick --cwd "${repo}" --output-format json -- "do it"
+  expect_eq "run pick: an inherited AGENTKIT_PROFILE does not pin the account" "$(json_get "${BOX}/out" 'd["profile"]')" "@a"
+  out="$(ak "${base[@]}" FAKE_RESULT="plain words" -- run claude --pick --cwd "${repo}" -- "do it")"
+  expect_has "run pick: text output works too" "${out}" "plain words"
+
+  # Trigger 2: the attempt failed and a fresh reading shows the account spent.
+  failover_prime 10 50; failover_routes 100 50
+  : > "${BOX}/log"
+  ak_split "${base[@]}" FAKE_FAIL_FOR=/claude/a FAKE_RESULT="second" -- run claude --pick --failover 1 --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run failover: a spent account moves the run to the next one" \
+    "${status}:$(failover_attempts):$(json_get "${BOX}/out" '[d["profile"], d["result_text"], d["failover"]]')" \
+    '0:[["@a", 1, "account spent"], ["@b", 0, null]]:["@b", "second", null]'
+  expect_eq "run failover: the opt-out reaches every attempt" "$(grep -c '^ARG=--permission-mode$' "${BOX}/log")" 2
+  expect_has "run failover: it says so on stderr" "$(cat "${BOX}/err")" "claude @a: account spent; trying another account"
+  expect_lacks "run failover: no login value in the envelope or on stderr" "$(cat "${BOX}/out" "${BOX}/err")" "planted-fo-"
+
+  # Not a trigger: an ordinary failure, an ordinary timeout.
+  failover_prime 10 50
+  ak_split "${base[@]}" FAKE_FAIL_FOR=/claude/a -- run claude --pick --failover 2 --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run failover: a failure on an account that still has room is not retried" \
+    "${status}:$(failover_attempts):$(json_get "${BOX}/out" 'd["failover"]')" '1:[["@a", 1, null]]:null'
+  ak_split "${base[@]}" FAKE_SLEEP=5 -- run claude --pick --failover 2 --timeout 1 --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run failover: a timeout on an account that still has room is not retried" \
+    "${status}:$(failover_attempts)" '4:[["@a", 4, null]]'
+  failover_prime 10 50; failover_routes 100 50
+  ak_split "${base[@]}" FAKE_FAIL_FOR=/claude/a -- run claude --pick --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run failover: without --failover nothing moves, even on a spent account" \
+    "${status}:$(failover_attempts):$(json_get "${BOX}/out" 'd["failover"]')" '1:[["@a", 1, null]]:null'
+
+  # The workspace rule: never run on top of what a started attempt left.
+  failover_prime 10 50; failover_routes 100 50
+  ak_split "${base[@]}" FAKE_FAIL_FOR=/claude/a FAKE_WRITE=left-behind.txt -- run claude --pick --failover 1 --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run failover: a changed work tree stops the run" \
+    "${status}:$(failover_attempts):$(json_get "${BOX}/out" '[d["failover"]]')" '1:[["@a", 1, null]]:["cwd changed"]'
+  check "run failover: ... and ak cleaned nothing" test -f "${repo}/left-behind.txt"
+  rm -f "${repo}/left-behind.txt"
+  failover_prime 10 50; failover_routes 100 50
+  ak_split "${base[@]}" FAKE_FAIL_FOR=/claude/a -- run claude --pick --failover 1 --cwd "${plain}" --output-format json -- "do it"; status=$?
+  expect_eq "run failover: outside git a started attempt is never retried" \
+    "${status}:$(failover_attempts):$(json_get "${BOX}/out" '[d["failover"]]')" '1:[["@a", 1, null]]:["cwd changed"]'
+  failover_prime 10 50; failover_routes 100 50
+  echo more > "${repo}/staged.txt"; failover_git "${repo}" add staged.txt
+  ak_split "${base[@]}" FAKE_FAIL_FOR=/claude/a -- run claude --pick --failover 1 --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run failover: a work tree that was already dirty and did not change is fine" \
+    "${status}:$(failover_attempts)" '0:[["@a", 1, "account spent"], ["@b", 0, null]]'
+  failover_git "${repo}" reset -q --hard
+
+  # The cap, and running out of accounts.
+  failover_prime 10 50; failover_routes 100 100
+  ak_split "${base[@]}" FAKE_FAIL_FOR=/claude/ -- run claude --pick --failover 1 --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run failover: --failover 1 is one further attempt, then it stops" \
+    "${status}:$(failover_attempts):$(json_get "${BOX}/out" '[d["failover"]]')" \
+    '1:[["@a", 1, "account spent"], ["@b", 1, null]]:["limit reached"]'
+  failover_prime 10 50; failover_routes 100 100
+  ak_split "${base[@]}" FAKE_FAIL_FOR=/claude/ -- run claude --pick --failover 3 --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run failover: with attempts to spare it stops when no account is left" \
+    "${status}:$(failover_attempts):$(json_get "${BOX}/out" '[d["failover"], d["profile"]]')" \
+    '1:[["@a", 1, "account spent"], ["@b", 1, "account spent"]]:["no account left", "@b"]'
+  ak_split "${base[@]}" -- run claude --pick --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run pick: no account with room is exit 3 before any attempt, in one JSON object" \
+    "${status}:$(json_get "${BOX}/out" '[d["exit"], d["attempts"], d["failover"], d["cli_exit"], "no claude account has room" in d["error"]]')" \
+    '3:[3, [], "no account left", null, true]'
+
+  # --fallback: the next kind, in order, once the first has nobody.
+  failover_prime 10 50
+  ak_split "${base[@]}" -- run claude-glm --pick --fallback claude --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run fallback: a kind with no account falls through to the next" \
+    "${status}:$(json_get "${BOX}/out" '[d["kind"], d["profile"]]')" '0:["claude", "@a"]'
+  ak_split "${base[@]}" -- run claude-glm --pick --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run fallback: without it the run does not leave its kind" "${status}:$(json_get "${BOX}/out" 'd["attempts"]')" '3:[]'
+
+  # Trigger 1: the run never started (here: the CLI is not installed).
+  mv "${BOX}/bin/claude" "${BOX}/bin/claude.away"
+  ak_split "${base[@]}" -- run claude --pick --failover 1 --cwd "${plain}" --output-format json -- "do it"; status=$?
+  expect_eq "run failover: a run that never started moves on, also outside git" \
+    "${status}:$(failover_attempts):$(json_get "${BOX}/out" '[d["failover"]]')" \
+    '3:[["@a", 3, "not ready"], ["@b", 3, null]]:["limit reached"]'
+  expect_has "run failover: the final error is the CLI's own reason" "$(json_get "${BOX}/out" 'd["error"]')" "is not installed"
+  mv "${BOX}/bin/claude.away" "${BOX}/bin/claude"
+
+  # --owner: a lease for the attempt, released on every way out.
+  failover_prime 10 50
+  ak_split "${base[@]}" FAKE_SLEEP=3 -- run claude --pick --owner test:lead --cwd "${repo}" --output-format json -- "do it" &
+  pid=$!; lease_seen=""; tries=0
+  while [[ ${tries} -lt 30 && -z "${lease_seen}" ]]; do
+    lease_seen="$(ak -- lease ls | grep 'test:lead' || true)"
+    tries=$((tries + 1))
+    "${AK_PY}" -c 'import time; time.sleep(0.1)'
+  done
+  wait "${pid}"
+  expect_has "run owner: while the attempt runs the account is leased to the owner" "${lease_seen}" "claude @a  test:lead"
+  expect_has "run owner: ... with its purpose" "${lease_seen}" "ak run"
+  expect_eq "run owner: the lease is released when the run ends" "$(ak -- lease ls)" "no active lease"
+  ak_split "${base[@]}" FAKE_SLEEP=5 -- run claude --pick --owner test:lead --timeout 1 --cwd "${repo}" --output-format json -- "do it"
+  expect_eq "run owner: ... also after a timeout" "$(ak -- lease ls)" "no active lease"
+  failover_prime 10 50; failover_routes 100 50
+  ak_split "${base[@]}" FAKE_FAIL_FOR=/claude/a -- run claude --pick --failover 1 --owner test:lead --cwd "${repo}" --output-format json -- "do it"
+  expect_eq "run owner: ... and after a failover, on both accounts" "$(failover_attempts)|$(ak -- lease ls)" \
+    '[["@a", 1, "account spent"], ["@b", 0, null]]|no active lease'
+  failover_prime 10 50
+  ( cd "${repo}" && exec env -i HOME="${BOX}/home" PATH="${BOX}/bin:${BASE_PATH}" TMPDIR="${BOX}/tmp" AGENTKIT_KEYCHAIN=off \
+      AGENTKIT_PERMISSIONS=ask "${FO_URL}" FAKE_MODE=headless FAKE_SLEEP=20 \
+      bash "${ROOT}/bin/ak" run claude --pick --owner test:lead --output-format json -- "do it" >"${BOX}/out" 2>/dev/null ) &
+  pid=$!; lease_seen=""; tries=0
+  while [[ ${tries} -lt 50 && -z "${lease_seen}" ]]; do
+    lease_seen="$(ak -- lease ls | grep 'test:lead' || true)"
+    tries=$((tries + 1))
+    "${AK_PY}" -c 'import time; time.sleep(0.1)'
+  done
+  kill -TERM "${pid}" 2>/dev/null
+  wait "${pid}"; status=$?
+  expect_eq "run owner: ... and when the run is cancelled (exit 5)" "${status}:$(ak -- lease ls)" "5:no active lease"
+
+  # Usage errors.
+  for out in "claude @a --pick" "claude --failover 1" "claude --fallback codex" "claude --owner test:lead" \
+      "claude --pick --failover 4" "claude --pick --failover x" "claude --pick --fallback nope" "claude --pick --owner bad^owner"; do
+    # shellcheck disable=SC2086  # the words of one command line
+    ak_split "${base[@]}" -- run ${out} --cwd "${repo}" --output-format json -- "do it"; status=$?
+    expect_eq "run pick: 'ak run ${out}' is a usage error" "${status}:$(json_get "${BOX}/out" 'd["exit"]')" "2:2"
+  done
+  usage_server_stop
+}
+
 scope_run() {
   local row k want status out pid child p
   run_box run
@@ -243,4 +436,6 @@ for cli in ("claude", "codex"):
   expect_lacks "the envelope never carries a key value" "${out}" "planted-zai-run"
   ak_split FAKE_MODE=headless -- run cline-xai --output-format json -- x
   expect_lacks "cline's auth step never reaches stdout" "$(cat "${BOX}/out")" "planted-xai-run"
+
+  run_failover
 }

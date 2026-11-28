@@ -2,6 +2,8 @@
 
     ak run <kind> [@profile] [--cwd DIR] [--timeout SECONDS]
            [--output-format text|json] [--auto] -- "<prompt>"
+    ak run <kind> --pick [--failover N] [--fallback KIND,KIND] [--owner ADDR] ... -- "<prompt>"
+           (the account is ak pick's choice; see "--pick and failover" below)
 
 The per-CLI command line is data (providers.toml [clis.<cli>.run]):
     claude    claude -p "<prompt>" [--output-format json]
@@ -51,7 +53,9 @@ CAPTURE_CAP = 8 * 1024 * 1024   # bytes of CLI stdout kept for extraction
 KILL_GRACE = 3.0                # seconds between SIGTERM and SIGKILL
 
 USAGE = ('usage: ak run <kind> [@profile] [--cwd DIR] [--timeout SECONDS] '
-         '[--output-format text|json] [--ask | --auto] [--trust-cwd] -- "<prompt>"')
+         '[--output-format text|json] [--ask | --auto] [--trust-cwd] -- "<prompt>"\n'
+         '       ak run <kind> --pick [--failover N] [--fallback KIND,KIND] [--owner ADDR] [the same options] -- "<prompt>"')
+MAX_FAILOVER = 3
 
 
 class Options(object):
@@ -65,6 +69,10 @@ class Options(object):
         self.ask = False
         self.trust_cwd = False
         self.prompt = None
+        self.pick = False       # --pick: the account is ak pick's choice, not a named profile
+        self.failover = 0       # --failover N: up to N further attempts on another account
+        self.fallback = []      # --fallback K,K: further kinds, in priority order
+        self.owner = None       # --owner ADDR: hold a lease on the account while an attempt runs
 
 
 def parse(args, env):
@@ -75,6 +83,7 @@ def parse(args, env):
     i = 1
     n = len(args)
     seen_dashdash = False
+    given = []          # options that only make sense with --pick
     while i < n:
         tok = args[i]
         if tok == "--":
@@ -89,13 +98,33 @@ def parse(args, env):
             opts.ask = True
         elif tok == "--trust-cwd":
             opts.trust_cwd = True
-        elif tok in ("--cwd", "--timeout", "--output-format"):
+        elif tok == "--pick":
+            opts.pick = True
+        elif tok in ("--cwd", "--timeout", "--output-format", "--failover", "--fallback", "--owner"):
             if i + 1 >= n:
                 raise AkError("%s needs a value. %s" % (tok, USAGE), EXIT_USAGE)
             value = args[i + 1]
             i += 1
             if tok == "--cwd":
                 opts.cwd = value
+            elif tok == "--failover":
+                if not value.isdigit() or int(value) > MAX_FAILOVER:
+                    raise AkError("--failover takes a number of further attempts from 0 to %d, got '%s'"
+                                  % (MAX_FAILOVER, value), EXIT_USAGE)
+                opts.failover = int(value)
+                given.append(tok)
+            elif tok == "--fallback":
+                opts.fallback = [k for k in value.split(",") if k]
+                if not opts.fallback:
+                    raise AkError("--fallback takes kinds separated by commas, e.g. --fallback codex,grok", EXIT_USAGE)
+                given.append(tok)
+            elif tok == "--owner":
+                import lease
+                try:
+                    opts.owner = lease.check_owner(value)
+                except AkError as exc:
+                    raise AkError(str(exc), EXIT_USAGE)
+                given.append(tok)
             elif tok == "--timeout":
                 try:
                     opts.timeout = float(value)
@@ -114,6 +143,11 @@ def parse(args, env):
         i += 1
     if opts.auto and opts.ask:
         raise AkError("--ask and --auto contradict each other; pass one", EXIT_USAGE)
+    if opts.pick and opts.profile_token is not None:
+        raise AkError("--pick chooses the account; pass it or %s, not both" % opts.profile_token, EXIT_USAGE)
+    if given and not opts.pick:
+        raise AkError("%s needs --pick (a named @profile is one account: there is nothing to move to)" % given[0],
+                      EXIT_USAGE)
     if not seen_dashdash:
         raise AkError('the prompt goes after --. %s' % USAGE, EXIT_USAGE)
     words = args[i:]
@@ -128,7 +162,8 @@ def parse(args, env):
         raise AkError("a prompt cannot start with '-' (a CLI would read it as an option); "
                       "start it with a word", EXIT_USAGE)
     opts.prompt = prompt
-    if opts.profile_token is None and env.get("AGENTKIT_PROFILE"):
+    # --pick names the account itself: an inherited AGENTKIT_PROFILE does not pin it.
+    if not opts.pick and opts.profile_token is None and env.get("AGENTKIT_PROFILE"):
         token = env["AGENTKIT_PROFILE"]
         opts.profile_token = token if token.startswith("@") else "@" + token
     return opts
@@ -447,12 +482,243 @@ def _early_format(args):
     return "text"
 
 
+def _attempt(model, opts, env, cwd, kind_name, profile_token, seen):
+    """One run of the prompt on one account: (code, cli_exit, result_text,
+    truncated, tokens). `seen["profile"]` holds the profile's label as soon
+    as it is known. Raises AkError when the run never started."""
+    fmt = opts.fmt
+    head = launch.Head()
+    head.profile_token = profile_token
+    head.auto = opts.auto
+    head.ask = opts.ask
+    prep = launch.prepare(model, kind_name, head, env, purpose="run")
+    profile_label = seen["profile"] = profiles.label(prep.profile)
+    login = profiles.login_state(model, prep.kind.cli_name, prep.profile, prep.env) \
+        if not prep.kind.key_var else True
+    if login is False:
+        command = prep.kind.cli.get("login", {}).get("command")
+        if command and prep.profile:
+            how = "ak profiles run %s %s -- %s" % (prep.kind.cli_name, profile_label, command)
+        elif command:
+            how = command
+        else:
+            how = "ak %s%s (it asks you to log in)" % (prep.kind.name, " " + profile_label if prep.profile else "")
+        raise AkError("%s is not logged in for %s. Log in once with: %s"
+                      % (prep.kind.cli["name"], profile_label, how), EXIT_NOT_READY)
+    if trust.requested(opts.trust_cwd, env):
+        trust.mark(prep, cwd)
+    launch.finish_env(model, prep)
+    argv = build_argv(prep, opts, cwd)
+    if prep.kind.data.get("pre"):
+        launch.run_pre(prep)
+    code, cli_exit, stdout_text, overflow = execute(prep, argv, opts, cwd)
+    result_text, reported_error = "", False
+    if fmt == "json":
+        result_text, reported_error = extract(prep.kind.cli["run"]["result"], stdout_text)
+        if code == EXIT_OK and reported_error:
+            code = EXIT_AGENT_FAILED
+    truncated = overflow or len(result_text) > RESULT_CAP
+    result_text = result_text[:RESULT_CAP]
+    tokens = None
+    if fmt == "json":
+        tokens = _tokens_from(prep.kind.cli["run"].get("tokens"), stdout_text)
+        if any(v is not None for v in tokens.values()):
+            # Filed under the account `ak usage` shows: a provider kind's
+            # run (claude-glm, codex-azure, …) is the provider key's usage,
+            # not the CLI subscription's.
+            state.tokens_add(env, state.account_cli(prep.kind.cli_name, prep.kind.provider_name),
+                             profile_label, tokens, time.time())
+    return code, cli_exit, result_text, truncated, tokens
+
+
+# ------------------------------------------------- --pick and failover
+# `ak run <kind> --pick` runs on the account ak pick names. With
+# --failover N it moves to the next account (then the next --fallback kind)
+# when an attempt hits one of two triggers, and nothing else:
+#   1. it never started (exit 3: CLI missing, not logged in, key or profile
+#      missing, account leased to someone else);
+#   2. it ended with exit 1 or 4 and a fresh reading of that account's usage
+#      shows no room left in a governing window, or the vendor rate limiting.
+# The reading is the vendor's number: the agent's words are never matched.
+# An attempt that started may have written files, so a further attempt runs
+# only when --cwd is a git work tree whose HEAD and status are what they were
+# before it. ak run never resets, stashes or cleans anything.
+
+REASON_NOT_READY = "not ready"
+REASON_SPENT = "account spent"
+STOP_NONE_LEFT = "no account left"
+STOP_LIMIT = "limit reached"
+STOP_CWD = "cwd changed"
+GIT_TIMEOUT = 30
+
+
+def workspace(cwd, env):
+    """(HEAD, status) of the git work tree holding `cwd`, or None when cwd
+    is not inside one or there is no git. Read-only: no index refresh."""
+    git = common.which("git", env)
+    if not git:
+        return None
+    quiet = {"PATH": env.get("PATH", ""), "HOME": env.get("HOME", ""), "LC_ALL": "C", "GIT_OPTIONAL_LOCKS": "0"}
+
+    def ask(*args):
+        try:
+            proc = subprocess.run([git, "-C", cwd] + list(args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, env=quiet, timeout=GIT_TIMEOUT)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return proc.stdout if proc.returncode == 0 else None
+
+    if (ask("rev-parse", "--is-inside-work-tree") or b"").strip() != b"true":
+        return None
+    status = ask("status", "--porcelain=v1", "-z", "--untracked-files=all")
+    if status is None:
+        return None
+    return (ask("rev-parse", "-q", "--verify", "HEAD") or b"").strip(), status
+
+
+def _spent(model, env, kind_name, profile):
+    """True when a fresh (uncached) reading of the account shows a governing
+    window with no room left, or the vendor answering 'rate limited'."""
+    import pick
+    import usage
+    try:
+        rows = usage.filter_rows(model, usage.enumerate_rows(model, env), kind_name, profile)
+        row = usage.account_row(model, rows, kind_name, "capacity") if rows else None
+        if row is None:
+            return False
+        now = time.time()
+        reading = usage.fetch_cached([row], env, None, now, 0)[0]
+        if reading["status"] == "rate_limited":
+            return True
+        if reading["status"] != "ok":
+            return False
+        clean = {k: v for k, v in reading.items() if not k.startswith("_")}
+        room = pick.evaluate(clean, None, 0, (), now)["headroom_pct"]     # no reserve: spent means used up
+        return room is not None and room <= 0
+    except AkError:
+        return False
+
+
+def _next_account(model, env, order, excluded, owner):
+    """(kind, candidate, soonest reset) of the next account to try: ak pick's
+    own choice for the first kind of `order` that still has one."""
+    import pick
+    soonest = None
+    for kind_name in order:
+        args = [kind_name]
+        for label in excluded[kind_name]:
+            args += ["--exclude", label]
+        if owner:
+            args += ["--owner", owner]
+        selected = pick.select(model, pick.parse_args(args), env, time.time())
+        if selected is None:
+            continue
+        chosen, _candidates, reset = selected
+        if chosen:
+            return kind_name, chosen[0], None
+        if reset and (soonest is None or reset < soonest):
+            soonest = reset
+    return None, None, soonest
+
+
+def _hold(model, env, kind_name, profile, opts):
+    """Lease the account to --owner for this attempt; the account tuple to
+    release. An account someone else holds is 'not ready', like a missing login."""
+    import lease
+    account = lease.resolve_account(model, env, kind_name, profile)
+    ttl = lease.DEFAULT_TTL if not opts.timeout else int(min(lease.MAX_TTL, max(lease.MIN_TTL, opts.timeout + 120)))
+    try:
+        lease.take(env, account, opts.owner, ttl, "ak run", time.time(), kind=kind_name)
+    except AkError as exc:
+        raise AkError(str(exc), EXIT_NOT_READY)
+    return account
+
+
+def _run_picked(model, opts, env, cwd):
+    """The --pick path: returns the final attempt as a dict, with `attempts`
+    and `failover`. Never raises for an attempt that failed to start."""
+    import lease
+    import usage
+    order = []
+    for name in [opts.kind] + [model.canonical(k) for k in opts.fallback]:
+        if name not in model.kinds:
+            raise AkError("unknown kind '%s' in --fallback. Kinds: %s" % (name, " ".join(model.kind_names())), EXIT_USAGE)
+        if name not in order:
+            order.append(name)
+    excluded = dict((name, []) for name in order)
+    attempts, final, stopped, left = [], None, None, opts.failover
+    cancelled = []
+    old = {}
+    for sig in (signal.SIGTERM, signal.SIGINT):     # between attempts: stop, never start another
+        try:
+            old[sig] = signal.signal(sig, lambda *_a: cancelled.append(1))
+        except (ValueError, OSError):
+            pass
+    try:
+        while True:
+            kind_name, cand, soonest = _next_account(model, env, order, excluded, opts.owner)
+            if cand is None:
+                stopped = STOP_NONE_LEFT
+                if final is None:
+                    hint = (" Soonest reset: %s." % usage._relative(soonest, time.time())) if soonest else ""
+                    final = {"kind": opts.kind, "profile": "@default", "code": EXIT_NOT_READY, "cli_exit": None,
+                             "result_text": "", "truncated": False, "tokens": None, "duration": 0.0,
+                             "error": "no %s account has room.%s" % (" or ".join(order), hint)}
+                break
+            began = time.time()
+            before = workspace(cwd, env) if left > 0 else None
+            seen = {"profile": cand["profile"]}
+            held = None
+            result = {"error": None}
+            try:
+                if opts.owner:
+                    held = _hold(model, env, kind_name, cand["profile"], opts)
+                if cancelled:
+                    raise AkError("cancelled before the run started", EXIT_CANCELLED)
+                code, cli_exit, text, truncated, tokens = _attempt(model, opts, env, cwd, kind_name, cand["profile"], seen)
+                result.update(code=code, cli_exit=cli_exit, result_text=text, truncated=truncated, tokens=tokens)
+            except AkError as exc:
+                result.update(code=exc.code, cli_exit=None, result_text="", truncated=False, tokens=None, error=str(exc))
+            finally:
+                if held is not None:
+                    lease.release(env, held, opts.owner, time.time())
+            result.update(kind=kind_name, profile=seen["profile"], duration=time.time() - began)
+            final = result
+            entry = {"kind": kind_name, "profile": seen["profile"], "exit": result["code"], "cli_exit": result["cli_exit"],
+                     "duration_s": round(result["duration"], 3), "reason": None}
+            attempts.append(entry)
+            if cancelled or opts.failover == 0:
+                break
+            if result["code"] == EXIT_NOT_READY:
+                reason = REASON_NOT_READY
+            elif result["code"] in (EXIT_AGENT_FAILED, EXIT_TIMEOUT) and _spent(model, env, kind_name, cand["profile"]):
+                reason = REASON_SPENT
+            else:
+                break                               # not a trigger: an ordinary result, good or bad
+            if left <= 0:
+                stopped = STOP_LIMIT
+                break
+            if reason != REASON_NOT_READY and (before is None or workspace(cwd, env) != before):
+                stopped = STOP_CWD                  # it started and may have written: never run on top of that
+                break
+            entry["reason"] = reason
+            excluded[kind_name].append(cand["profile"])
+            left -= 1
+            common.warn("%s %s: %s; trying another account" % (kind_name, seen["profile"], reason))
+    finally:
+        for sig, handler in old.items():
+            signal.signal(sig, handler)
+    final["attempts"] = attempts
+    final["failover"] = stopped
+    return final
+
+
 def main(model, args, env):
     start = time.time()
     fmt = _early_format(args)
     opts = None
     kind_name = args[0] if args and not args[0].startswith("-") else None
-    profile_label = "@default"
+    seen = {"profile": "@default"}
     cwd = None
     try:
         opts = parse(args, env)
@@ -463,63 +729,39 @@ def main(model, args, env):
         cwd = os.path.abspath(opts.cwd or os.getcwd())
         if not os.path.isdir(cwd):
             raise AkError("--cwd %s is not a directory" % cwd, EXIT_USAGE)
-        head = launch.Head()
-        head.profile_token = opts.profile_token
-        head.auto = opts.auto
-        head.ask = opts.ask
-        prep = launch.prepare(model, opts.kind, head, env, purpose="run")
-        profile_label = profiles.label(prep.profile)
-        login = profiles.login_state(model, prep.kind.cli_name, prep.profile, prep.env) \
-            if not prep.kind.key_var else True
-        if login is False:
-            command = prep.kind.cli.get("login", {}).get("command")
-            if command and prep.profile:
-                how = "ak profiles run %s %s -- %s" % (prep.kind.cli_name, profile_label, command)
-            elif command:
-                how = command
-            else:
-                how = "ak %s%s (it asks you to log in)" % (prep.kind.name, " " + profile_label if prep.profile else "")
-            raise AkError("%s is not logged in for %s. Log in once with: %s"
-                          % (prep.kind.cli["name"], profile_label, how), EXIT_NOT_READY)
-        if trust.requested(opts.trust_cwd, env):
-            trust.mark(prep, cwd)
-        launch.finish_env(model, prep)
-        argv = build_argv(prep, opts, cwd)
-        if prep.kind.data.get("pre"):
-            launch.run_pre(prep)
-        code, cli_exit, stdout_text, overflow = execute(prep, argv, opts, cwd)
-        result_text, reported_error = "", False
+        if opts.pick:
+            final = _run_picked(model, opts, env, cwd)
+            if fmt != "json":
+                if final["error"]:
+                    raise AkError(final["error"], final["code"])
+                return final["code"]
+            if final["error"]:
+                common.warn(final["error"])
+            doc = envelope(opts, final["kind"], final["profile"], cwd, final["code"], final["duration"],
+                           final["result_text"], final["cli_exit"], final["truncated"], error=final["error"],
+                           tokens=final["tokens"])
+            doc["attempts"] = final["attempts"]
+            doc["failover"] = final["failover"]
+            sys.stdout.write(json.dumps(doc) + "\n")
+            return final["code"]
+        code, cli_exit, result_text, truncated, tokens = _attempt(model, opts, env, cwd, opts.kind,
+                                                                  opts.profile_token, seen)
         if fmt == "json":
-            result_text, reported_error = extract(prep.kind.cli["run"]["result"], stdout_text)
-            if code == EXIT_OK and reported_error:
-                code = EXIT_AGENT_FAILED
-        truncated = overflow or len(result_text) > RESULT_CAP
-        result_text = result_text[:RESULT_CAP]
-        tokens = None
-        if fmt == "json":
-            tokens = _tokens_from(prep.kind.cli["run"].get("tokens"), stdout_text)
-            if any(v is not None for v in tokens.values()):
-                # Filed under the account `ak usage` shows: a provider kind's
-                # run (claude-glm, codex-azure, …) is the provider key's usage,
-                # not the CLI subscription's.
-                state.tokens_add(env, state.account_cli(prep.kind.cli_name, prep.kind.provider_name),
-                                 profile_label, tokens, time.time())
-        if fmt == "json":
-            sys.stdout.write(json.dumps(envelope(opts, opts.kind, profile_label, cwd, code, time.time() - start,
+            sys.stdout.write(json.dumps(envelope(opts, opts.kind, seen["profile"], cwd, code, time.time() - start,
                                                  result_text, cli_exit, truncated, tokens=tokens)) + "\n")
         return code
     except AkError as exc:
         if fmt != "json":
             raise
         common.warn(str(exc))
-        sys.stdout.write(json.dumps(envelope(opts, kind_name, profile_label, cwd, exc.code, time.time() - start,
+        sys.stdout.write(json.dumps(envelope(opts, kind_name, seen["profile"], cwd, exc.code, time.time() - start,
                                              "", None, False, error=str(exc))) + "\n")
         return exc.code
     except Exception as exc:  # pragma: no cover - a kit bug
         if fmt != "json":
             raise
         common.warn("internal error: %s: %s" % (exc.__class__.__name__, exc))
-        sys.stdout.write(json.dumps(envelope(opts, kind_name, profile_label, cwd, EXIT_INTERNAL,
+        sys.stdout.write(json.dumps(envelope(opts, kind_name, seen["profile"], cwd, EXIT_INTERNAL,
                                              time.time() - start, "", None, False,
                                              error="internal error")) + "\n")
         return EXIT_INTERNAL
