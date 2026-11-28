@@ -190,6 +190,10 @@ run_failover() {
   expect_has "run owner: while the attempt runs the account is leased to the owner" "${lease_seen}" "claude @a  test:lead"
   expect_has "run owner: ... with its purpose" "${lease_seen}" "ak run"
   expect_eq "run owner: the lease is released when the run ends" "$(ak -- lease ls)" "no active lease"
+  expect_eq "run owner: the attempt says which lease it held and that it was released" \
+    "$(json_get "${BOX}/out" '[a["lease"] for a in d["attempts"]]')" '[{"owner": "test:lead", "released": true}]'
+  ak_split "${base[@]}" -- run claude --pick --cwd "${repo}" --output-format json -- "do it"
+  expect_eq "run owner: without --owner an attempt has no lease key" "$(json_get "${BOX}/out" '["lease" in a for a in d["attempts"]]')" '[false]'
   ak_split "${base[@]}" FAKE_SLEEP=5 -- run claude --pick --owner test:lead --timeout 1 --cwd "${repo}" --output-format json -- "do it"
   expect_eq "run owner: ... also after a timeout" "$(ak -- lease ls)" "no active lease"
   failover_prime 10 50; failover_routes 100 50

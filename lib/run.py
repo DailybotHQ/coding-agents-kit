@@ -696,6 +696,7 @@ def _run_picked(model, opts, env, cwd):
             before = workspace(cwd, env) if left > 0 else None
             seen = {"profile": cand["profile"]}
             held = None
+            released = None
             result = {"error": None}
             try:
                 if opts.owner:
@@ -708,11 +709,15 @@ def _run_picked(model, opts, env, cwd):
                 result.update(code=exc.code, cli_exit=None, result_text="", truncated=False, tokens=None, error=str(exc))
             finally:
                 if held is not None:
-                    lease.release(env, held, opts.owner, time.time())
+                    released = lease.release(env, held, opts.owner, time.time())
             result.update(kind=kind_name, profile=seen["profile"], duration=time.time() - began)
             final = result
             entry = {"kind": kind_name, "profile": seen["profile"], "exit": result["code"], "cli_exit": result["cli_exit"],
                      "duration_s": round(result["duration"], 3), "reason": None}
+            if opts.owner:
+                # The lease this attempt held: taken before the CLI started, released when it ended.
+                # null when it could not be taken (another owner holds an exclusive account).
+                entry["lease"] = {"owner": opts.owner, "released": bool(released)} if held is not None else None
             attempts.append(entry)
             if cancelled or opts.failover == 0:
                 break

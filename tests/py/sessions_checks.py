@@ -271,8 +271,8 @@ check("ps: only live sessions are listed, oldest first",
       == [("codex", "@default"), ("claude", "@work"), ("claude-glm", "@default")], out)
 check("ps: the output validates against docs/schema/sessions-v1.json", schema_valid(out) == "valid", schema_valid(out))
 check("ps: each session carries exactly the documented keys",
-      all(sorted(r) == ["capacity", "cli", "cwd", "herdr_pane", "kind", "mode", "pid", "pid_verified", "posture", "profile",
-                        "provider", "started_at"] for r in rows), str(rows[:1]))
+      all(sorted(r) == ["capacity", "cli", "cwd", "herdr_pane", "kind", "leases", "mode", "pid", "pid_verified", "posture",
+                        "profile", "provider", "started_at"] for r in rows), str(rows[:1]))
 check("ps: pid, mode, posture, pane, provider and the UTC launch time",
       (rows[0]["pid"], rows[0]["mode"], rows[0]["posture"], rows[0]["herdr_pane"], rows[0]["provider"], rows[0]["started_at"])
       == (a.pid, "interactive", "ask", None, None, usage.iso_utc(NOW - 300))
@@ -313,6 +313,28 @@ bad_env = dict(PS_ENV, AGENTKIT_CAPACITY_LOW="not-a-number")
 code, tolerant = ps(env=bad_env)
 check("ps capacity: a bad threshold setting does not hide the sessions", code == 0 and len(json.loads(tolerant)["sessions"]) == 3)
 check("ps: no key value reaches the output", PLANTED not in out and PLANTED not in ps(())[1])
+
+import lease as lease_mod  # noqa: E402
+
+lease_mod.take(PS_ENV, ("claude", "@work", False), "local:w9:p1", 3600, "handoff", NOW + 590, kind="claude")
+lease_mod.take(PS_ENV, ("zai", "@default", False), "fanout:run-x", 3600, None, NOW + 590, kind="claude-glm")
+lease_mod.take(PS_ENV, ("claude", "@default", False), "someone:else", 3600, "brain", NOW + 590, kind="claude")
+_c, leased = ps()
+by_kind = dict((r["kind"], r["leases"]) for r in json.loads(leased)["sessions"])
+check("ps leases: a session lists the leases on its account, owner and purpose",
+      by_kind.get("claude") == [{"owner": "local:w9:p1", "purpose": "handoff"}], str(by_kind))
+check("ps leases: a provider kind's session lists the provider account's leases",
+      by_kind.get("claude-glm") == [{"owner": "fanout:run-x", "purpose": None}], str(by_kind))
+check("ps leases: a lease on another profile of the same CLI is not this session's",
+      by_kind.get("codex") == [] and all(l["owner"] != "someone:else" for ls in by_kind.values() for l in ls), str(by_kind))
+check("ps leases: the output still validates", schema_valid(leased) == "valid", schema_valid(leased))
+with open(os.path.join(PS_STATE, "leases", "leases.json"), "w") as handle:
+    handle.write("{ damaged")
+code, broken = ps()
+check("ps leases: an unreadable lease store hides the leases, never the sessions",
+      code == 0 and len(json.loads(broken)["sessions"]) == 3 and all(r["leases"] == [] for r in json.loads(broken)["sessions"]),
+      broken[:200])
+os.remove(os.path.join(PS_STATE, "leases", "leases.json"))
 
 unverified = json.loads(json.dumps(sessions.document(MODEL, PS_ENV, NOW + 600, start=lambda pid: None)))
 check("ps: where the start time cannot be read the session is listed as unverified",

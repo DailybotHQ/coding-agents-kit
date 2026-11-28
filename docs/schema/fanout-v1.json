@@ -55,7 +55,12 @@
                 "exit": { "type": "integer" },
                 "cli_exit": { "type": ["integer", "null"] },
                 "duration_s": { "type": "number" },
-                "reason": { "type": ["string", "null"] }
+                "reason": { "type": ["string", "null"] },
+                "lease": {
+                  "type": ["object", "null"],
+                  "description": "The lease the attempt held: its owner and whether it was released at the end; null when it could not be taken.",
+                  "properties": { "owner": { "type": "string" }, "released": { "type": "boolean" } }
+                }
               }
             }
           },

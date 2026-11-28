@@ -15,7 +15,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["pid", "pid_verified", "mode", "kind", "cli", "provider", "profile", "cwd", "started_at", "posture", "herdr_pane", "capacity"],
+        "required": ["pid", "pid_verified", "mode", "kind", "cli", "provider", "profile", "cwd", "started_at", "posture", "herdr_pane", "capacity", "leases"],
         "properties": {
           "pid": { "type": "integer", "description": "The session's process id: the CLI's own on POSIX (ak replaces itself with it), ak's on Windows (it stays the CLI's parent)." },
           "pid_verified": { "type": "boolean", "description": "true when the process's start time was compared with the one recorded at launch; false when this host could not read it, and the entry rests on the process id alone." },
@@ -38,6 +38,19 @@
               "headroom_pct": { "type": ["number", "null"] },
               "resets_at": { "type": ["string", "null"], "description": "When the binding window resets (ISO-8601 UTC)." },
               "age_s": { "type": "integer", "minimum": 0, "description": "Age of the cached reading in seconds." }
+            }
+          },
+          "leases": {
+            "type": "array",
+            "description": "The active ak leases on this session's account (any owner): who holds it and why; empty when none. A lease ties a launched agent to the lead or daemon that leased its account.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["owner", "purpose"],
+              "properties": {
+                "owner": { "type": "string" },
+                "purpose": { "type": ["string", "null"] }
+              }
             }
           }
         }

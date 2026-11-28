@@ -99,6 +99,7 @@ core directly: `py -3 <install>\lib\ak.py ps --json`.
 | `posture` | `ask` or `auto` |
 | `herdr_pane` | the Herdr pane id, or `null` |
 | `capacity` | `null`, or `verdict`, `headroom_pct`, `resets_at` (ISO-8601 UTC or `null`), `age_s` |
+| `leases` | the active [`ak lease`](usage.md#leases-ak-lease) records on the session's account: `[{owner, purpose}]`, empty when none — it ties a launched agent to the lead or daemon that leased its account |
 
 No key, token or account identity (e-mail, organisation, id) is ever in it.
 

@@ -295,15 +295,28 @@ def capacity_of(model, env, doc, now):
     return {"verdict": read["verdict"], "headroom_pct": read["headroom_pct"], "resets_at": read["resets_at"], "age_s": age}
 
 
+def leases_of(doc, records):
+    """The active leases on a session's account: [{owner, purpose}]."""
+    account = state.account_cli(doc["cli"], doc["provider"])
+    return [{"owner": r["owner"], "purpose": r.get("purpose")} for r in records
+            if r["cli"] == account and r["profile"] == doc["profile"]]
+
+
 def document(model, env, now, alive=_alive, start=proc_start):
     import common
+    import lease
     import usage
+    try:
+        records = lease.active(env, now)
+    except Exception:       # an unreadable lease store hides the leases, never the sessions
+        records = []
     rows = []
     for doc, verified in live_sessions(env, alive, start):
         rows.append({"pid": doc["pid"], "pid_verified": verified, "mode": "interactive", "kind": doc["kind"],
                      "cli": doc["cli"], "provider": doc["provider"], "profile": doc["profile"], "cwd": doc["cwd"],
                      "started_at": usage.iso_utc(doc["started_at"]), "posture": doc["posture"],
-                     "herdr_pane": doc["herdr_pane"], "capacity": capacity_of(model, env, doc, now)})
+                     "herdr_pane": doc["herdr_pane"], "capacity": capacity_of(model, env, doc, now),
+                     "leases": leases_of(doc, records)})
     return {"schema": SCHEMA, "interface": common.INTERFACE, "generated_at": usage.iso_utc(now), "sessions": rows}
 
 
