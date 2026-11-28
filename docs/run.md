@@ -2,7 +2,7 @@
 
 ```
 ak run <kind> [@profile] [--cwd DIR] [--timeout SECONDS] [--output-format text|json] [--ask | --auto] [--trust-cwd] -- "<prompt>"
-ak run <kind> --pick [--failover N] [--fallback KIND,KIND] [--owner ADDR] [the same options] -- "<prompt>"
+ak run <kind> --pick [--failover N] [--fallback KIND,KIND] [--owner ADDR] [--exclude @profile]... [the same options] -- "<prompt>"
 ```
 
 Runs one prompt non-interactively in `--cwd` (default: the current
@@ -48,8 +48,9 @@ run does not start: exit 3, and the error names the soonest reset.
 | `--failover N` | up to N further attempts on another account (0–3, default 0) |
 | `--fallback KIND,KIND` | further kinds, in priority order, tried when the kinds before them have no account left |
 | `--owner ADDR` | hold an [`ak lease`](usage.md) on the account while an attempt runs, released when it ends — on success, failure, timeout and cancellation alike |
+| `--exclude @profile` | leave an account out of the choice, for every kind (repeatable) — one already found spent, or busy |
 
-All three need `--pick`.
+All four need `--pick`.
 
 ### When a run moves to another account
 

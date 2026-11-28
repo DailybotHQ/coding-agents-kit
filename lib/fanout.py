@@ -4,6 +4,7 @@
                   [--max-parallel N] [--failover N] [--timeout SECONDS] [--owner ADDR]
                   [--worktrees DIR] [--ask] [--trust-cwd] [--json]
     ak fanout ls
+    ak fanout clean <run-id> [--force]
 
 `run` takes a list of tasks, gives each one its own git worktree on its own
 new branch, runs them in parallel — each lane is one `ak run <kind> --pick`
@@ -18,6 +19,15 @@ The run record (`<state>/fanout/<run-id>/run.json`, 0600) lists the
 repository, the base commit and each lane's worktree and branch. It is the
 only proof that a path was created by a run.
 
+A lane survives a spent account: when its attempt stops on `ak run`'s
+workspace rule (the account ran dry after the agent had written files), the
+lane's own worktree is removed and created again from the base and the task
+runs once more on another account. That removal, and `ak fanout clean`, are
+the only places the kit removes a worktree, and both act only on a path that
+is in the run's record, has the place and name this run gives its lanes, is a
+linked worktree of the recorded repository, and is its own git top level.
+A branch that holds commits is never reset, and never deleted without --force.
+
 Standard library only. `git` is the one external tool; without it, or
 outside a repository, nothing starts (exit 3).
 """
@@ -25,6 +35,7 @@ outside a repository, nothing starts (exit 3).
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -32,7 +43,8 @@ import time
 
 import common
 import state
-from common import AkError, EXIT_AGENT_FAILED, EXIT_INTERNAL, EXIT_NOT_READY, EXIT_OK, EXIT_USAGE
+from common import (AkError, EXIT_AGENT_FAILED, EXIT_CANCELLED, EXIT_INTERNAL, EXIT_NOT_READY, EXIT_OK,
+                    EXIT_USAGE)
 
 SCHEMA = "fanout-v1"
 RECORD_SCHEMA = "fanout-run-v1"
@@ -51,6 +63,7 @@ USAGE = """usage: ak fanout run --tasks FILE|- [--kind KIND] [--fallback KIND,KI
                      [--max-parallel N] [--failover N] [--timeout SECONDS] [--owner ADDR]
                      [--worktrees DIR] [--ask] [--trust-cwd] [--json]
        ak fanout ls
+       ak fanout clean <run-id> [--force]
 Runs each task of a list in its own git worktree, on its own new branch, on
 an account ak pick chooses, in parallel; prints one result per lane.
   --tasks FILE|-    {"tasks": [{"id": "auth", "prompt": "...", "kind": "codex"}]}: 1 to 16
@@ -66,7 +79,11 @@ an account ak pick chooses, in parallel; prints one result per lane.
   --ask             opt out of autonomy for every lane (also AGENTKIT_PERMISSIONS=ask)
   --json            exactly one JSON object, schema fanout-v1
 It never merges, pushes or rebases: run your gate in each worktree, merge what passes.
-Exit: 0 every lane succeeded · 1 a lane failed · 2 usage · 3 nothing could start
+Exit: 0 every lane succeeded · 1 a lane failed · 2 usage · 3 nothing could start · 5 cancelled
+clean removes a finished run's worktrees, branches and record. It refuses a
+worktree with uncommitted changes and a branch with commits that are not on
+the base unless --force, and names each one it kept.
+Exit: 0 everything removed · 1 something was kept · 2 usage · 3 no such run
 """
 
 
@@ -253,6 +270,8 @@ class Run(object):
         self.starting = threading.Lock()        # one lane picks and leases at a time
         self.slots = threading.BoundedSemaphore(opts["max_parallel"] or len(tasks))
         self.status = "running"
+        self.cancelled = False                  # set by SIGTERM / SIGINT: no attempt starts after it
+        self.spent = []                         # profiles found spent: left out for the rest of the run
 
     def save(self):
         """Write the record. Call with self.lock held (or before any lane runs)."""
@@ -284,13 +303,16 @@ def _leases(run):
     return sum(1 for rec in lease.active(run.env, time.time()) if rec["owner"] == run.owner)
 
 
-def run_argv(run, lane):
+def run_argv(run, lane, moves_left=None):
     """The argv of one lane: an argv list, never a shell line."""
     opts = run.opts
     argv = [sys.executable, os.path.join(common.KIT_ROOT, "lib", "ak.py"), "run", lane["kind"], "--pick",
             "--owner", run.owner, "--cwd", lane["worktree"], "--output-format", "json"]
-    if opts["failover"]:
-        argv += ["--failover", str(opts["failover"])]
+    moves_left = opts["failover"] if moves_left is None else moves_left
+    if moves_left:
+        argv += ["--failover", str(moves_left)]
+    for label in list(run.spent):
+        argv += ["--exclude", label]
     if opts["fallback"]:
         argv += ["--fallback", ",".join(opts["fallback"])]
     if opts["timeout"]:
@@ -302,21 +324,30 @@ def run_argv(run, lane):
     return argv + ["--", lane["prompt"]]
 
 
-def attempt(run, lane):
+def cancelled_result(lane):
+    return {"kind": lane["kind"], "profile": None, "exit": EXIT_CANCELLED, "duration_s": 0.0, "result_text": "",
+            "truncated": False, "attempts": [], "error": "cancelled before the lane started"}
+
+
+def attempt(run, lane, moves_left=None):
     """One `ak run` of the lane: its JSON envelope, or a stand-in when the
     child printed none. Lanes start one at a time, each waiting until its
     lease shows, so the next lane's pick sees it."""
     popen = {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)} if os.name == "nt" \
         else {"start_new_session": True}
     with run.starting:
+        if run.cancelled:
+            return cancelled_result(lane)
         before = _leases(run)
         fd = os.open(lane["log"], os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         try:
-            proc = subprocess.Popen(run_argv(run, lane), cwd=lane["worktree"], env=run.env, stdin=subprocess.DEVNULL,
+            proc = subprocess.Popen(run_argv(run, lane, moves_left), cwd=lane["worktree"], env=run.env, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=fd, **popen)
         finally:
             os.close(fd)
         lane["proc"] = proc
+        if run.cancelled:           # the signal landed while the child was being created
+            stop(proc)
         with run.lock:
             lane["state"] = "running"
         deadline = time.time() + LEASE_WAIT
@@ -341,25 +372,122 @@ def never_started(doc):
     return doc["exit"] == EXIT_NOT_READY and all(a.get("cli_exit") is None for a in doc.get("attempts") or [])
 
 
+def stop(proc):
+    """Ask a lane's `ak run` to stop: it kills its CLI's process tree,
+    releases its lease and answers with exit 5."""
+    try:
+        if os.name == "nt":
+            proc.terminate()
+        else:
+            os.kill(proc.pid, signal.SIGTERM)
+    except OSError:
+        pass
+
+
+STOP_CWD = "cwd changed"        # ak run's word for: it started, wrote, and the account ran dry
+REASON_SPENT = "account spent"
+
+
+def moves_used(attempts):
+    """How many times a lane has already moved to another account."""
+    return sum(1 for a in attempts if a.get("reason"))
+
+
 def work(run, lane):
-    """A lane, start to finish. An account that is busy now (an exclusive
-    account another lane of this run holds) is waited for: the lane tries
-    again each time another lane ends, and gives up when none is running."""
+    """A lane, start to finish.
+
+    An account that is busy now (an exclusive account another lane of this
+    run holds) is waited for: the lane tries again each time another lane
+    ends, and gives up when none is running.
+
+    A spent account is survived: `ak run` moves on by itself while the
+    worktree is untouched; when the agent had already written, the lane's
+    own worktree is reset to the base and the task runs again, within the
+    same --failover count."""
+    history = []                # every attempt of the lane, over all its runs
     with run.slots:
         while True:
             with run.lock:
                 lane["state"] = "starting"
-            doc = attempt(run, lane)
+            left = max(run.opts["failover"] - moves_used(history), 0)
+            doc = attempt(run, lane, left)
+            for entry in doc.get("attempts") or []:
+                if entry.get("reason") == REASON_SPENT and entry.get("profile") not in run.spent:
+                    run.spent.append(entry["profile"])
+            mine = list(doc.get("attempts") or [])
+            if doc.get("failover") == STOP_CWD and mine and not run.cancelled:
+                # The last attempt ran dry after writing. Within the count, start over from the base.
+                if mine[-1].get("profile") not in run.spent:
+                    run.spent.append(mine[-1]["profile"])
+                if left - moves_used(mine) > 0 and reset_worktree(run, lane) is None:
+                    mine[-1] = dict(mine[-1], reason=REASON_SPENT)
+                    history += mine
+                    continue
+            history += mine
+            doc["attempts"] = history
             with run.changed:
-                if never_started(doc) and run.active(lane) > 0:
+                if never_started(doc) and run.active(lane) > 0 and not run.cancelled:
                     lane["state"] = "waiting"
-                    run.changed.wait()
+                    run.changed.wait(0.5)       # woken when a lane ends; the timeout sees a cancellation
+                    history = [a for a in history if a.get("cli_exit") is not None]
                     continue
                 lane["state"] = "done"
                 lane["result"] = doc
                 run.save()
                 run.changed.notify_all()
             return
+
+
+# ---------------------------------------------------- removing a worktree
+# The only two callers are a lane's reset (above) and `ak fanout clean`.
+
+def own_worktree(env, repo, run_id, lane):
+    """None when lane["worktree"] is provably a worktree this run made, else
+    why not. Four things must hold: the path has the place and name this run
+    gives its lanes (…/<run-id>/[wt/]<lane id>), it is a linked worktree of
+    the recorded repository, it is its own git top level, and it is not the
+    repository itself."""
+    path, tid = lane.get("worktree"), lane.get("id")
+    if not isinstance(path, str) or not isinstance(tid, str) or not TASK_ID.match(tid) or not os.path.isabs(path):
+        return "the record does not name a lane's worktree"
+    parts = os.path.normpath(path).split(os.sep)
+    if parts[-1] != tid or run_id not in (parts[-2:-1] + parts[-3:-2]) or os.path.normpath(path) != path:
+        return "%s is not where this run puts a lane" % path
+    real = os.path.realpath(path)
+    if real == os.path.realpath(repo):
+        return "%s is the repository itself" % path
+    code, listing = git(env, repo, "worktree", "list", "--porcelain")
+    if code != 0:
+        return "git could not list the repository's worktrees"
+    linked = [os.path.realpath(line[len("worktree "):]) for line in listing.splitlines() if line.startswith("worktree ")][1:]
+    if real not in linked:
+        return "%s is not a worktree of %s" % (path, repo)
+    code, top = git(env, path, "rev-parse", "--show-toplevel")
+    if code != 0 or os.path.realpath(top) != real:
+        return "%s is not its own git top level" % path
+    return None
+
+
+def commits_ahead(env, repo, base, branch):
+    code, count = git(env, repo, "rev-list", "--count", "%s..refs/heads/%s" % (base, branch))
+    return int(count) if code == 0 and count.isdigit() else None
+
+
+def reset_worktree(run, lane):
+    """Bring a lane's worktree back to the base for another attempt: remove
+    it (the failed attempt's uncommitted files go with it) and add it again
+    on the same branch. Refused — the lane then keeps what it has — when the
+    path is not provably this run's, or the branch holds commits."""
+    problem = own_worktree(run.env, run.repo, run.run_id, lane)
+    if problem:
+        return problem
+    if commits_ahead(run.env, run.repo, run.base, lane["branch"]) != 0:
+        return "the lane's branch holds commits"
+    code, _out = git(run.env, run.repo, "worktree", "remove", "--force", lane["worktree"])
+    if code != 0:
+        return "git could not remove the worktree"
+    code, _out = git(run.env, run.repo, "worktree", "add", "-q", lane["worktree"], lane["branch"])
+    return None if code == 0 else "git could not create the worktree again"
 
 
 def lane_result(run, lane):
@@ -398,24 +526,45 @@ def execute(model, opts, env, cwd=None, now=None, stdin=None):
         thread = threading.Thread(target=work, args=(run, lane))
         thread.daemon = True
         threads.append(thread)
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        while thread.is_alive():
-            thread.join(0.2)
+    def on_signal(_signum, _frame):
+        # No lock here: the main thread may hold it. Lanes that are waiting
+        # or not started yet see the flag; running ones are told to stop.
+        run.cancelled = True
+        for lane in run.lanes:
+            proc = lane.get("proc")
+            if proc is not None:
+                stop(proc)
+
+    old = {}
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            old[sig] = signal.signal(sig, on_signal)
+        except (ValueError, OSError):
+            pass
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            while thread.is_alive():
+                thread.join(0.2)
+    finally:
+        for sig, handler in old.items():
+            signal.signal(sig, handler)
     lanes = [lane_result(run, lane) for lane in run.lanes]
     summary = {"ok": sum(1 for r in lanes if r["exit"] == EXIT_OK),
                "not_started": sum(1 for r, lane in zip(lanes, run.lanes) if never_started(lane["result"])),
                "failed": 0}
     summary["failed"] = len(lanes) - summary["ok"] - summary["not_started"]
-    if summary["ok"] == len(lanes):
+    if run.cancelled:
+        code = EXIT_CANCELLED
+    elif summary["ok"] == len(lanes):
         code = EXIT_OK
     elif summary["not_started"] == len(lanes):
         code = EXIT_NOT_READY
     else:
         code = EXIT_AGENT_FAILED
     with run.lock:
-        run.status = "finished"
+        run.status = "cancelled" if run.cancelled else "finished"
         run.save()
     import usage
     return code, {"schema": SCHEMA, "interface": common.INTERFACE, "generated_at": usage.iso_utc(time.time()),
@@ -452,6 +601,17 @@ def records(env):
     return out
 
 
+def run_status(doc):
+    """running, finished, cancelled — or interrupted, when the record says
+    running and the process that wrote it is gone."""
+    status = doc.get("status")
+    if status != "running":
+        return status if status in ("finished", "cancelled") else "unknown"
+    import restore
+    pid = doc.get("pid")
+    return "running" if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0 and restore.alive(pid) else "interrupted"
+
+
 def render_ls(env):
     rows = records(env)
     if not rows:
@@ -462,10 +622,95 @@ def render_ls(env):
             lines.append("%s  unreadable record" % name)
             continue
         made = sum(1 for lane in doc["lanes"] if isinstance(lane, dict) and lane.get("created"))
-        lines.append("%s  %s  %d lane%s, %d worktree%s  %s" % (name, doc.get("status"), len(doc["lanes"]),
+        lines.append("%s  %s  %d lane%s, %d worktree%s  %s" % (name, run_status(doc), len(doc["lanes"]),
                                                               "" if len(doc["lanes"]) == 1 else "s", made,
                                                               "" if made == 1 else "s", doc.get("repo")))
     return "\n".join(lines) + "\n"
+
+
+# ------------------------------------------------------------------ clean
+
+EXIT_KEPT = 1
+EXIT_NO_RUN = 3
+
+
+def clean(env, run_id, force=False):
+    """Remove a run's worktrees, branches and record. Returns (exit code,
+    lines). A worktree is removed only when own_worktree() proves it this
+    run's; a dirty one, and a branch with commits that are not on the base,
+    are kept unless `force`. Nothing outside the record is touched."""
+    if not RUN_ID.match(run_id or ""):
+        raise AkError("'%s' is not a run id; ak fanout ls lists them" % run_id, EXIT_USAGE)
+    directory = os.path.join(root(env), run_id)
+    doc = dict(records(env)).get(run_id)
+    if doc is None:
+        raise AkError("no fan-out run %s on record (or its record cannot be read). See: ak fanout ls" % run_id, EXIT_NO_RUN)
+    if run_status(doc) == "running":
+        return EXIT_KEPT, ["run %s is still running; nothing removed" % run_id]
+    repo, base = doc.get("repo"), doc.get("base")
+    if not isinstance(repo, str) or not isinstance(base, str) or not re.match(r"^[0-9a-f]{40,64}$", base):
+        raise AkError("the record of run %s names no repository or base commit; nothing removed" % run_id, EXIT_NO_RUN)
+    lines, kept = [], 0
+    for lane in doc["lanes"]:
+        if not isinstance(lane, dict) or not isinstance(lane.get("id"), str) or not TASK_ID.match(lane["id"]):
+            lines.append("kept     an entry of the record that is not a lane")
+            kept += 1
+            continue
+        tid = lane["id"]
+        branch = "ak/%s/%s" % (run_id, tid)             # derived, never read from the record
+        if lane.get("created") and os.path.lexists(str(lane.get("worktree"))):
+            problem = own_worktree(env, repo, run_id, lane)
+            if problem:
+                lines.append("kept     %-16s %s" % (tid, problem))
+                kept += 1
+                continue
+            code, status = git(env, lane["worktree"], "status", "--porcelain=v1", "--untracked-files=all")
+            if code != 0 or (status and not force):
+                lines.append("kept     %-16s %s has uncommitted changes (--force removes it)" % (tid, lane["worktree"]))
+                kept += 1
+                continue
+        ahead = commits_ahead(env, repo, base, branch)
+        if ahead and not force:
+            lines.append("kept     %-16s branch %s holds %d commit%s not on the base (--force deletes it)"
+                         % (tid, branch, ahead, "" if ahead == 1 else "s"))
+            kept += 1
+            continue
+        if lane.get("created") and os.path.lexists(str(lane.get("worktree"))):
+            code, _out = git(env, repo, "worktree", "remove", "--force", lane["worktree"])
+            if code != 0:
+                lines.append("kept     %-16s git could not remove %s" % (tid, lane["worktree"]))
+                kept += 1
+                continue
+        git(env, repo, "worktree", "prune")
+        if ahead is not None:                           # the branch exists
+            git(env, repo, "branch", "-D", branch)
+        _unlink(os.path.join(directory, tid + ".log"))
+        lines.append("removed  %-16s %s" % (tid, branch))
+    if kept:
+        return EXIT_KEPT, lines + ["run %s: %d lane%s kept; its record stays" % (run_id, kept, "" if kept == 1 else "s")]
+    # Every lane is gone: the record goes too. Known names only, never a tree.
+    for lane in doc["lanes"]:
+        tree = str(lane.get("worktree"))
+        if os.path.dirname(tree) != os.path.join(directory, "wt"):
+            _rmdir(os.path.dirname(tree))               # --worktrees DIR/<run-id>, when it is empty
+    _unlink(os.path.join(directory, "run.json"))
+    _rmdir(os.path.join(directory, "wt"))
+    _rmdir(directory)
+    return EXIT_OK, lines + ["run %s removed" % run_id]
+
+
+def _unlink(path):
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+def _rmdir(path):
+    try:
+        os.rmdir(path)          # only when empty
+    except OSError:
+        pass
 
 
 # ------------------------------------------------------------------- main
@@ -482,6 +727,14 @@ def main(model, args, env, stdout=None):
             raise AkError("ak fanout ls takes no argument. See: ak fanout --help", EXIT_USAGE)
         usage.emit(stdout, render_ls(env))
         return EXIT_OK
+    if verb == "clean":
+        force = "--force" in rest
+        ids = [a for a in rest if a != "--force"]
+        if len(ids) != 1 or ids[0].startswith("-"):
+            raise AkError("ak fanout clean takes one run id (and --force). See: ak fanout --help", EXIT_USAGE)
+        code, lines = clean(env, ids[0], force)
+        usage.emit(stdout, "\n".join(lines) + "\n")
+        return code
     if verb != "run":
         raise AkError("unknown ak fanout verb '%s'. See: ak fanout --help" % verb, EXIT_USAGE)
     opts = parse_run(rest)

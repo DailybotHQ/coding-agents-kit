@@ -54,7 +54,8 @@ KILL_GRACE = 3.0                # seconds between SIGTERM and SIGKILL
 
 USAGE = ('usage: ak run <kind> [@profile] [--cwd DIR] [--timeout SECONDS] '
          '[--output-format text|json] [--ask | --auto] [--trust-cwd] -- "<prompt>"\n'
-         '       ak run <kind> --pick [--failover N] [--fallback KIND,KIND] [--owner ADDR] [the same options] -- "<prompt>"')
+         '       ak run <kind> --pick [--failover N] [--fallback KIND,KIND] [--owner ADDR] [--exclude @profile]... '
+         '[the same options] -- "<prompt>"')
 MAX_FAILOVER = 3
 
 
@@ -73,6 +74,7 @@ class Options(object):
         self.failover = 0       # --failover N: up to N further attempts on another account
         self.fallback = []      # --fallback K,K: further kinds, in priority order
         self.owner = None       # --owner ADDR: hold a lease on the account while an attempt runs
+        self.exclude = []       # --exclude @profile: an account the choice leaves out (repeatable)
 
 
 def parse(args, env):
@@ -100,7 +102,7 @@ def parse(args, env):
             opts.trust_cwd = True
         elif tok == "--pick":
             opts.pick = True
-        elif tok in ("--cwd", "--timeout", "--output-format", "--failover", "--fallback", "--owner"):
+        elif tok in ("--cwd", "--timeout", "--output-format", "--failover", "--fallback", "--owner", "--exclude"):
             if i + 1 >= n:
                 raise AkError("%s needs a value. %s" % (tok, USAGE), EXIT_USAGE)
             value = args[i + 1]
@@ -117,6 +119,16 @@ def parse(args, env):
                 opts.fallback = [k for k in value.split(",") if k]
                 if not opts.fallback:
                     raise AkError("--fallback takes kinds separated by commas, e.g. --fallback codex,grok", EXIT_USAGE)
+                given.append(tok)
+            elif tok == "--exclude":
+                if not value.startswith("@"):
+                    raise AkError("--exclude takes an @profile, got '%s'" % value, EXIT_USAGE)
+                try:
+                    label = profiles.label(profiles.normalize(value[1:]))
+                except AkError as exc:
+                    raise AkError(str(exc), EXIT_USAGE)
+                if label not in opts.exclude:
+                    opts.exclude.append(label)
                 given.append(tok)
             elif tok == "--owner":
                 import lease
@@ -645,7 +657,7 @@ def _run_picked(model, opts, env, cwd):
             raise AkError("unknown kind '%s' in --fallback. Kinds: %s" % (name, " ".join(model.kind_names())), EXIT_USAGE)
         if name not in order:
             order.append(name)
-    excluded = dict((name, []) for name in order)
+    excluded = dict((name, list(opts.exclude)) for name in order)
     attempts, final, stopped, left = [], None, None, opts.failover
     cancelled = []
     old = {}

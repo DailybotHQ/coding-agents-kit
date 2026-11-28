@@ -5,6 +5,7 @@ ak fanout run --tasks FILE|- [--kind KIND] [--fallback KIND,KIND] [--base REF]
               [--max-parallel N] [--failover N] [--timeout SECONDS] [--owner ADDR]
               [--worktrees DIR] [--ask] [--trust-cwd] [--json]
 ak fanout ls
+ak fanout clean <run-id> [--force]
 ```
 
 `ak fanout run` takes a list of tasks and runs each one as its own agent, in
@@ -74,6 +75,33 @@ opt-out always wins. A new worktree is a folder the CLI has not seen: pass
 | `--timeout SECONDS` | per attempt |
 | `--base REF` | the commit every lane starts from |
 
+## When an account runs dry
+
+A lane moves to another account on [`ak run`'s two triggers](run.md#when-a-run-moves-to-another-account)
+and nothing else: the attempt never started, or it failed (or timed out)
+and a fresh reading shows the account spent. A plain failure is a failed
+lane, not a retry.
+
+What `ak fanout` adds is the case `ak run` alone must refuse: the account ran
+dry **after the agent had written files**. A lane owns its worktree, so the
+lane starts over: its worktree is removed and created again from the base,
+and the task runs once more on another account. The failed attempt's
+uncommitted files go with the old worktree. A lane whose branch already holds
+commits is never reset — it keeps what it has and ends as a failed lane.
+
+All of it stays within `--failover` (default 1: one further attempt per
+lane), every attempt is in the lane's `attempts`, and an account found spent
+is left out for the rest of the run.
+
+## Stopping a run
+
+SIGTERM or Ctrl-C stops every lane: each `ak run` kills its CLI's process
+tree and releases its lease, lanes that had not started do not start, and the
+command exits 5 with the usual result (`exit` 5 for the lanes it stopped).
+The record is marked `cancelled` and still lists every worktree. On Windows
+the lanes are terminated without that cleanup: a lease may stay until it
+expires.
+
 ## The result
 
 Without `--json`, one summary line and one line per lane:
@@ -110,6 +138,7 @@ No key value and no account identity is ever in it; profiles are names.
 | 1 | at least one lane failed |
 | 2 | usage error (bad option, bad task list, `--base` is not a commit) |
 | 3 | nothing could start: not a git repository, no `git`, or no lane found an account |
+| 5 | cancelled |
 | ≥ 64 | kit internal error |
 
 ## The run record
@@ -123,5 +152,48 @@ marked `created` once git made it. `ak fanout ls` lists the runs on record:
 20261201-101500-3fa2  finished  2 lanes, 2 worktrees  /repo/api
 ```
 
+A run is `running`, `finished`, `cancelled`, or `interrupted` (its record
+says running and the process is gone).
+
 The worktrees and branches stay until you remove them: they are your lanes'
 work.
+
+## Cleaning up: `ak fanout clean`
+
+```
+ak fanout clean <run-id> [--force]
+```
+
+Removes a run's worktrees, its branches and, when every lane is gone, its
+record and logs. Use it after you have merged what you wanted.
+
+It is careful in two ways.
+
+**It keeps your work.** A worktree with uncommitted changes is kept, and so
+is a branch with commits that are not on the base. Each one is named, the
+record stays, and the exit code is 1. `--force` removes them — that discards
+the uncommitted changes and deletes the branch with its commits.
+
+```text
+$ ak fanout clean 20261201-101500-3fa2
+removed  docs             ak/20261201-101500-3fa2/docs
+kept     auth             branch ak/20261201-101500-3fa2/auth holds 1 commit not on the base (--force deletes it)
+run 20261201-101500-3fa2: 1 lane kept; its record stays
+```
+
+**It removes only what the run made.** A worktree is removed only when all of
+this holds: it is in the run's record; it is where this run puts a lane
+(`…/<run-id>/wt/<task-id>`, or `…/<run-id>/<task-id>` under `--worktrees`);
+git lists it as a linked worktree of the recorded repository; and it is its
+own git top level. The branch it deletes is always `ak/<run-id>/<task-id>`,
+computed, never read from the record. A record that was edited to name
+anything else — another directory, the repository, another run's worktree —
+makes that lane *kept*, with or without `--force`. A run that is still
+running is left alone.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | everything of the run was removed |
+| 1 | something was kept (each is named), or the run is still running |
+| 2 | usage error (not a run id) |
+| 3 | no such run on record, or its record cannot be read |

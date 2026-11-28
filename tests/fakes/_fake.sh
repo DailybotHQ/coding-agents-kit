@@ -17,8 +17,9 @@
 #   FAKE_CODEX_USAGE=<json> codex's turn.completed usage object
 #   FAKE_EXIT=<n>      exit status (default 0)
 #   FAKE_SLEEP=<s>     sleep before answering (timeouts, cancellation)
-#   FAKE_WRITE=<file>  create <file> (relative to the working directory)
-#                      before answering: an agent that changed the workspace
+#   FAKE_WRITE=<file>  append a line to <file> (relative to the working
+#                      directory) before answering: an agent that changed the
+#                      workspace; one line per run that reached the directory
 #   FAKE_FAIL_FOR=<text>  exit FAKE_FAIL_EXIT (default 1) with no answer when
 #                      the CLI's own home variable contains <text>: one
 #                      account fails while another, same CLI, succeeds
@@ -101,7 +102,7 @@ if [ -n "${FAKE_SLEEP:-}" ]; then
 fi
 
 if [ -n "${FAKE_WRITE:-}" ]; then
-  echo "written by the fake ${fake_name}" > "${FAKE_WRITE}"
+  echo "written by the fake ${fake_name}" >> "${FAKE_WRITE}"
 fi
 
 if [ -n "${FAKE_FAIL_FOR:-}" ]; then

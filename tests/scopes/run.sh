@@ -210,8 +210,15 @@ run_failover() {
   wait "${pid}"; status=$?
   expect_eq "run owner: ... and when the run is cancelled (exit 5)" "${status}:$(ak -- lease ls)" "5:no active lease"
 
+  # --exclude: an account the choice leaves out.
+  failover_prime 10 50
+  ak_split "${base[@]}" -- run claude --pick --exclude @a --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run pick: --exclude leaves an account out of the choice" "${status}:$(json_get "${BOX}/out" 'd["profile"]')" "0:@b"
+  ak_split "${base[@]}" -- run claude --pick --exclude @a --exclude @b --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run pick: with every account excluded nothing starts" "${status}:$(json_get "${BOX}/out" 'd["attempts"]')" "3:[]"
+
   # Usage errors.
-  for out in "claude @a --pick" "claude --failover 1" "claude --fallback codex" "claude --owner test:lead" \
+  for out in "claude --exclude @a" "claude --pick --exclude a" "claude --pick --exclude @bad/name" "claude @a --pick" "claude --failover 1" "claude --fallback codex" "claude --owner test:lead" \
       "claude --pick --failover 4" "claude --pick --failover x" "claude --pick --fallback nope" "claude --pick --owner bad^owner"; do
     # shellcheck disable=SC2086  # the words of one command line
     ak_split "${base[@]}" -- run ${out} --cwd "${repo}" --output-format json -- "do it"; status=$?

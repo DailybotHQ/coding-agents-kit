@@ -147,6 +147,20 @@ profile and its headroom, nothing else.
   (no read-modify-write, safe under concurrent runs), pruned past the newest
   5000 per account. Read only by `ak usage` for its `advisory` block, which
   never reaches the usage cache, `ak capacity` or `ak pick`.
+- **Fan-out** (`ak fanout`, `<state>/fanout/<run-id>/`: `run.json` and one
+  transcript per lane, `0600`): each lane is one `ak run` child started with
+  an argv list (the prompt is one argument after `--`; no shell), in a git
+  worktree of its own, so no lane writes into the repository it was started
+  from. The task list is validated in full before anything is created. The
+  kit removes a worktree in two places only — a lane's reset after a spent
+  account, and `ak fanout clean` — and only when the path is in the run's
+  record, has the place and name the run gives its lanes, is a linked
+  worktree of the recorded repository and is its own git top level; the
+  branch it deletes is computed from the run and the lane, never read from
+  the record. A branch that holds commits is never reset, and is deleted
+  only with `--force`. It never merges, pushes or rebases. A lane's
+  transcript holds whatever its CLI printed: treat the log files like the
+  CLI's own session files.
 - **Accounts:** work moves only among the accounts you declared for the work,
   within each vendor's terms; no agent creates an account, renews a login or
   spends a Codex reset.
@@ -231,7 +245,7 @@ paths.
 | `~/.config/agentkit/env` (`AGENTKIT_ENV`) | your keys and settings (created once, never overwritten) | 600 |
 | `~/.config/agentkit/aliases.json` | alias definitions | 600 |
 | your shell rc | one guarded block (PATH + aliases) | unchanged |
-| `~/.local/state/agentkit/` (`AGENTKIT_STATE_DIR`) | `usage-cache/<cli>@<profile>.json` (usage numbers only), `leases/leases.json`, `launches.json` (per working directory: the kind, profile and posture of the last interactive launch, for `ak last`) | dirs 700, files 600 |
+| `~/.local/state/agentkit/` (`AGENTKIT_STATE_DIR`) | `usage-cache/<cli>@<profile>.json` (usage numbers only), `leases/leases.json`, `fanout/<run-id>/` (a fan-out run's record and its lanes' transcripts and, by default, their worktrees), `launches.json` (per working directory: the kind, profile and posture of the last interactive launch, for `ak last`) | dirs 700, files 600 |
 | a CLI's own config | Codex overlay `<provider>.config.toml`, one provider in OpenCode's `opencode.json` / Pi's `models.json` — only when you launch that provider kind, inside the profile when one is used; one-time `.agentkit.bak` before the first change | 600 for files it creates |
 
 `ak usage`, `ak pick` and `ak capacity` write nothing but the usage cache;

@@ -236,5 +236,100 @@ sys.exit(1)' "${ROOT}/lib"
   expect_eq "fanout: an unknown verb is a usage error" "${status}" 2
   expect_has "fanout: --help prints the grammar" "$(ak -- fanout --help)" "ak fanout run --tasks FILE|-"
   expect_has "fanout: ak --help lists the command" "$(ak -- --help)" "ak fanout run --tasks FILE|-"
+
+  # --- removing things: the proof of ownership, the reset, clean (real git, no launcher) ---
+  py_checks fanout_checks.py
+
+  # --- a lane survives a spent account ----------------------------------------------
+  # ak pick believes the cache (@a roomy); a fresh reading then says @a is full.
+  local lanefile
+  fanout_tasks "${tasks}" claude solo
+  fanout_routes 10 50 20; ak "${FAN_URLS[@]}" -- usage claude >/dev/null; fanout_routes 100 50 20
+  fanout_run FAKE_FAIL_FOR=/claude/a FAKE_WRITE=attempt.txt FAKE_RESULT="second try" -- fanout run --tasks "${tasks}" --json; status=$?
+  expect_eq "fanout failover: the lane moves to another account and succeeds" \
+    "${status}:$(json_get "${BOX}/out" '[[l["profile"], l["exit"], l["result_text"]] for l in d["lanes"]]')" '0:[["@b", 0, "second try"]]'
+  expect_eq "fanout failover: every attempt of the lane is in its attempts" \
+    "$(json_get "${BOX}/out" '[[a["profile"], a["exit"], a["reason"]] for a in d["lanes"][0]["attempts"]]')" \
+    '[["@a", 1, "account spent"], ["@b", 0, null]]'
+  lanefile="$(json_get "${BOX}/out" 'd["lanes"][0]["worktree"]')/attempt.txt"
+  expect_eq "fanout failover: the second attempt started from a clean worktree (one line, not two)" \
+    "$(wc -l < "${lanefile}" | tr -d ' ')" 1
+  expect_eq "fanout failover: no lease is left behind" "$(ak -- lease ls)" "no active lease"
+  fanout_tasks "${tasks}" claude first later
+  fanout_routes 10 50 20; ak "${FAN_URLS[@]}" -- usage claude >/dev/null; fanout_routes 100 50 20
+  : > "${BOX}/log"
+  fanout_run FAKE_FAIL_FOR=/claude/a FAKE_WRITE=attempt.txt -- fanout run --tasks "${tasks}" --max-parallel 1 --json; status=$?
+  expect_eq "fanout failover: a spent account is left out for the rest of the run" \
+    "${status}:$(json_get "${BOX}/out" '[[a["profile"] for a in l["attempts"]] for l in d["lanes"]]')" '0:[["@a", "@b"], ["@b"]]'
+  fanout_routes 10 50 20; ak "${FAN_URLS[@]}" -- usage claude >/dev/null; fanout_routes 100 100 20
+  fanout_tasks "${tasks}" claude solo
+  fanout_run FAKE_FAIL_FOR=/claude/ FAKE_WRITE=attempt.txt -- fanout run --tasks "${tasks}" --json; status=$?
+  expect_eq "fanout failover: one further attempt by default, then the lane has failed" \
+    "${status}:$(json_get "${BOX}/out" '[[a["profile"], a["exit"], a["reason"]] for a in d["lanes"][0]["attempts"]]')" \
+    '1:[["@a", 1, "account spent"], ["@b", 1, null]]'
+  fanout_routes 10 50 20; ak "${FAN_URLS[@]}" -- usage claude >/dev/null; fanout_routes 100 50 20
+  fanout_run FAKE_FAIL_FOR=/claude/a FAKE_WRITE=attempt.txt -- fanout run --tasks "${tasks}" --failover 0 --json; status=$?
+  expect_eq "fanout failover: --failover 0 never moves a lane" \
+    "${status}:$(json_get "${BOX}/out" '[[a["profile"], a["exit"], a["reason"]] for a in d["lanes"][0]["attempts"]]')" '1:[["@a", 1, null]]'
+  fanout_routes 10 50 20; ak "${FAN_URLS[@]}" -- usage claude >/dev/null
+  fanout_run FAKE_FAIL_FOR=/claude/a FAKE_WRITE=attempt.txt -- fanout run --tasks "${tasks}" --failover 2 --json; status=$?
+  expect_eq "fanout failover: a failure on an account that still has room is not retried" \
+    "${status}:$(json_get "${BOX}/out" '[[a["profile"], a["exit"], a["reason"]] for a in d["lanes"][0]["attempts"]]')" '1:[["@a", 1, null]]'
+  expect_eq "fanout failover: ... and what the agent left stays in the worktree" \
+    "$(wc -l < "$(json_get "${BOX}/out" 'd["lanes"][0]["worktree"]')/attempt.txt" | tr -d ' ')" 1
+
+  # --- cancellation --------------------------------------------------------------------
+  local pid seen tries
+  fanout_tasks "${tasks}" claude slow slower
+  fanout_routes 10 50 20; ak "${FAN_URLS[@]}" -- usage claude >/dev/null
+  ( cd "${FAN_REPO}" && exec env -i HOME="${BOX}/home" PATH="${BOX}/bin:${BASE_PATH}" TMPDIR="${BOX}/tmp" AGENTKIT_KEYCHAIN=off \
+      AGENTKIT_PERMISSIONS=ask "${FAN_URLS[@]}" FAKE_MODE=headless FAKE_SLEEP=30 "FAKE_CHILD_PID=${BOX}/grandchild.pid" \
+      bash "${ROOT}/bin/ak" fanout run --tasks "${tasks}" --json >"${BOX}/cancel.json" 2>/dev/null ) &
+  pid=$!; seen=0; tries=0
+  while [[ ${tries} -lt 100 && "${seen}" -lt 2 ]]; do
+    seen="$(ak -- lease ls | grep -c 'fanout:' || true)"
+    tries=$((tries + 1))
+    "${AK_PY}" -c 'import time; time.sleep(0.1)'
+  done
+  expect_eq "fanout cancel: both lanes were running, each with its lease" "${seen}" 2
+  kill -TERM "${pid}" 2>/dev/null
+  wait "${pid}"; status=$?
+  expect_eq "fanout cancel: SIGTERM ends the run with exit 5, in one JSON object" \
+    "${status}:$(json_get "${BOX}/cancel.json" '[d["exit"], [l["exit"] for l in d["lanes"]]]')" '5:[5, [5, 5]]'
+  expect_eq "fanout cancel: every lease is released" "$(ak -- lease ls)" "no active lease"
+  check "fanout cancel: the lanes' process trees are gone" bash -c '! kill -0 "$(cat "$1")" 2>/dev/null' _ "${BOX}/grandchild.pid"
+  run="$(json_get "${BOX}/cancel.json" 'd["run_id"]')"
+  expect_eq "fanout cancel: the record says so and still lists both worktrees" \
+    "$(json_get "${BOX}/home/.local/state/agentkit/fanout/${run}/run.json" '[d["status"], [l["created"] for l in d["lanes"]]]')" \
+    '["cancelled", [true, true]]'
+  expect_has "fanout ls: a cancelled run is listed as cancelled" "$(ak -- fanout ls)" "${run}  cancelled  2 lanes, 2 worktrees"
+
+  # --- ak fanout clean, through the launcher ---------------------------------------------
+  out="$(BOX_CWD="${FAN_REPO}" ak -- fanout clean "${run}")"; status=$?
+  expect_eq "fanout clean: a finished run with nothing in its lanes is removed (exit 0)" "${status}" 0
+  expect_has "fanout clean: it says what it removed" "${out}" "removed  slow"
+  expect_has "fanout clean: ... and that the run is gone" "${out}" "run ${run} removed"
+  expect_eq "fanout clean: its worktrees, branches and record are gone" \
+    "$(fanout_git "${FAN_REPO}" branch --list "ak/${run}/*" | wc -l | tr -d ' '):$(ls "${BOX}/home/.local/state/agentkit/fanout" | grep -c "^${run}$")" "0:0"
+  fanout_tasks "${tasks}" claude keepme
+  fanout_run FAKE_WRITE=work-in-progress.txt -- fanout run --tasks "${tasks}" --json
+  run="$(json_get "${BOX}/out" 'd["run_id"]')"; wt="$(json_get "${BOX}/out" 'd["lanes"][0]["worktree"]')"
+  out="$(ak -- fanout clean "${run}")"; status=$?
+  expect_eq "fanout clean: uncommitted work in a lane is kept (exit 1)" "${status}:$(test -f "${wt}/work-in-progress.txt" && echo there)" "1:there"
+  expect_has "fanout clean: ... and named, with how to remove it" "${out}" "has uncommitted changes (--force removes it)"
+  fanout_git "${wt}" add work-in-progress.txt >/dev/null; fanout_git "${wt}" commit -q -m "lane work" >/dev/null
+  out="$(ak -- fanout clean "${run}")"; status=$?
+  expect_eq "fanout clean: committed work in a lane is kept too (exit 1)" "${status}" 1
+  expect_has "fanout clean: ... naming the branch and its commits" "${out}" "branch ak/${run}/keepme holds 1 commit not on the base"
+  out="$(ak -- fanout clean "${run}" --force)"; status=$?
+  expect_eq "fanout clean: --force removes it" "${status}:$(test -e "${wt}" || echo gone)" "0:gone"
+  ak_split -- fanout clean "${run}"; status=$?
+  expect_eq "fanout clean: a run that is not on record is exit 3" "${status}" 3
+  ak_split -- fanout clean; status=$?
+  expect_eq "fanout clean: without a run id it is a usage error" "${status}" 2
+  ak_split -- fanout clean "../${run}"; status=$?
+  expect_eq "fanout clean: something that is not a run id is a usage error" "${status}" 2
+  expect_eq "fanout: after all of it the repository is where it was, and clean" \
+    "$(fanout_git "${FAN_REPO}" status --porcelain | wc -l | tr -d ' ')" "0"
   usage_server_stop
 }
