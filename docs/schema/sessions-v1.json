@@ -5,21 +5,28 @@
   "description": "The agent sessions ak launched on this machine that are still running, oldest first, each joined to its account's capacity. A session is listed while the process ak launched is alive with the start time recorded at launch; of several live sessions naming one Herdr pane only the newest is listed. A session started without ak has no entry: read a missing entry as unknown, never as no account. Headless ak run processes are not listed. Read-only: capacity comes from the kit's usage cache alone, no vendor is queried and no login is refreshed. Never contains a secret value or an account identity (e-mail, organisation, id); `cwd` is the only path. Consumers check `schema` and `interface` first; additional keys may appear in later minor versions.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "interface", "generated_at", "sessions"],
+  "required": ["schema", "interface", "generated_at", "thresholds", "sessions"],
   "properties": {
     "schema": { "const": "sessions-v1" },
     "interface": { "const": 1 },
     "generated_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
+    "thresholds": {
+      "description": "The thresholds every capacity verdict here was judged by, as ak capacity applies them (AGENTKIT_CAPACITY_LOW / _CRITICAL or the defaults 25 and 10); null when those settings are invalid.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["low", "critical"],
+      "properties": { "low": { "type": "number" }, "critical": { "type": "number" } }
+    },
     "sessions": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["pid", "pid_verified", "mode", "kind", "cli", "provider", "profile", "cwd", "started_at", "posture", "herdr_pane", "capacity", "leases"],
+        "required": ["pid", "pid_verified", "mode", "kind", "cli", "provider", "profile", "cwd", "started_at", "posture", "herdr_pane", "herdr_server", "capacity", "leases"],
         "properties": {
           "pid": { "type": "integer", "description": "The session's process id: the CLI's own on POSIX (ak replaces itself with it), ak's on Windows (it stays the CLI's parent)." },
           "pid_verified": { "type": "boolean", "description": "true when the process's start time was compared with the one recorded at launch; false when this host could not read it, and the entry rests on the process id alone." },
-          "mode": { "enum": ["interactive"], "description": "How the session was started. Only interactive launches are listed in this version; other values may be added." },
+          "mode": { "enum": ["interactive", "run"], "description": "interactive: an ak <kind> launch. run: a headless ak run process (a fan-out lane among them), listed only by ak ps --all. Further values may be added in a later minor version." },
           "kind": { "type": "string", "description": "The ak kind that was launched (claude, codex-glm, ...)." },
           "cli": { "type": "string", "description": "The CLI behind the kind." },
           "provider": { "type": ["string", "null"], "description": "The provider of a provider kind (zai, azure, xai, ...); null for the CLI's own login. A provider kind draws on the provider key's quota, not the CLI subscription's." },
@@ -28,6 +35,9 @@
           "started_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
           "posture": { "enum": ["ask", "auto"], "description": "The permission posture ak launched with: auto (the CLI's autonomy flag) or ask (the opt-out). Not what was changed inside the CLI afterwards." },
           "herdr_pane": { "type": ["string", "null"], "description": "The Herdr pane id the session was launched in (HERDR_PANE_ID with HERDR_ENV=1), or null." },
+          "herdr_server": { "type": ["string", "null"], "pattern": "^herdr-[0-9a-f]{12}$", "description": "An opaque id of the Herdr server the session runs under (derived from its socket path, which is never shown): pane ids are unique per server, not per host. null outside Herdr." },
+          "run_id": { "type": ["string", "null"], "description": "mode run only: the ak fanout run this process is a lane of, or null." },
+          "owner": { "type": ["string", "null"], "description": "mode run only: the lease owner the run was started with (--owner), or null." },
           "capacity": {
             "description": "The account's capacity from the kit's usage cache, by ak capacity's rule; null when no reading of the last day is cached. A cached reading can be old: judge it by age_s.",
             "type": ["object", "null"],

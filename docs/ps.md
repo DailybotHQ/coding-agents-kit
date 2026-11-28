@@ -1,7 +1,7 @@
 # `ak ps` — the sessions that are running
 
 ```
-ak ps [--json]
+ak ps [--all] [--json]
 ```
 
 Lists the agent sessions `ak` launched on this machine that are still
@@ -43,8 +43,10 @@ alone: `pid_verified` is `false`, and the table shows a `?` after the id.
 else tracks sessions — there is no daemon and no exit hook. When records pile
 up because nobody ran `ak ps`, a later launch clears the ended ones.
 
-Of several live sessions that name the same Herdr pane, only the newest is
-listed.
+Of several live sessions that name the same Herdr pane of the same Herdr
+server, only the newest is listed. `herdr_server` is an opaque id of that
+server (two servers on one host can give out the same pane ids); its socket
+path is never recorded.
 
 A record belongs to the host that wrote it. When the state directory is
 shared between a machine and its containers, each side lists, ends and
@@ -55,7 +57,11 @@ boundary.
 
 - **An agent started without `ak`** (a bare `claude`, an IDE) has no record.
   Read a missing session as *unknown*, never as "no account".
-- **Headless `ak run` processes.**
+- **Headless `ak run` processes**, unless you pass `--all`: then every
+  running `ak run` is listed too, `mode` `run`, with `run_id` (the `ak fanout`
+  run it is a lane of) and `owner` (its `--owner`). A run's record is written
+  when its attempt starts, rewritten when it moves to another account, and
+  removed when it ends.
 - **What changed inside the CLI.** `posture` is what `ak` launched with
   (`auto`: the CLI's autonomy flag; `ask`: the opt-out), not a mode switched
   later in the CLI.
@@ -88,10 +94,15 @@ core directly: `py -3 <install>\lib\ak.py ps --json`.
   "capacity": {"verdict": "ok", "headroom_pct": 62, "resets_at": "2026-12-01T14:00:00Z", "age_s": 180}}]}
 ```
 
+Top level: `schema`, `interface`, `generated_at`, `thresholds` (the
+`{low, critical}` every verdict was judged by — `AGENTKIT_CAPACITY_LOW` and
+`_CRITICAL`, or 25 and 10; `null` when those settings are invalid) and
+`sessions`. Per session:
+
 | Key | Meaning |
 | --- | --- |
 | `pid`, `pid_verified` | the session's process id; whether its start time was compared |
-| `mode` | `interactive` — the only value in this version |
+| `mode` | `interactive`, or `run` for a headless `ak run` (only with `--all`) |
 | `kind`, `cli`, `provider` | what was launched; `provider` is `null` for the CLI's own login |
 | `profile` | `@default` or `@name` |
 | `cwd` | the launch directory (the schema's one path) |
@@ -99,6 +110,8 @@ core directly: `py -3 <install>\lib\ak.py ps --json`.
 | `posture` | `ask` or `auto` |
 | `herdr_pane` | the Herdr pane id, or `null` |
 | `capacity` | `null`, or `verdict`, `headroom_pct`, `resets_at` (ISO-8601 UTC or `null`), `age_s` |
+| `herdr_server` | an opaque id of the Herdr server, or `null` |
+| `run_id`, `owner` | `mode` `run` only (`--all`): the fan-out run and the lease owner, each or `null` |
 | `leases` | the active [`ak lease`](usage.md#leases-ak-lease) records on the session's account: `[{owner, purpose}]`, empty when none — it ties a launched agent to the lead or daemon that leased its account |
 
 No key, token or account identity (e-mail, organisation, id) is ever in it.

@@ -107,6 +107,8 @@ scope_fanout() {
   expect_eq "fanout: it never merges or moves the repository: same branch, same commit, clean" \
     "$(fanout_git "${FAN_REPO}" rev-parse HEAD):$(fanout_git "${FAN_REPO}" status --porcelain | wc -l | tr -d ' ')" "${FAN_BASE}:0"
   expect_eq "fanout: every lease is released" "$(ak -- lease ls)" "no active lease"
+  expect_eq "fanout: the lanes' ak ps records are gone once they end" \
+    "$(find "${BOX}/home/.local/state/agentkit/sessions" -name 'run-*.json' 2>/dev/null | wc -l | tr -d ' ')" 0
   record="${BOX}/home/.local/state/agentkit/fanout/${run}/run.json"
   expect_eq "fanout record: 0600, finished, both lanes created with their paths" \
     "$(file_mode "${record}"):$(json_get "${record}" '[d["status"], d["repo"] == d["repo"], [[l["id"], l["created"], l["exit"]] for l in d["lanes"]]]')" \
@@ -143,6 +145,22 @@ scope_fanout() {
   expect_eq "fanout: --worktrees places the lanes under DIR/<run id>/<task id>" \
     "$(json_get "${BOX}/fan2.json" 'd["lanes"][1]["worktree"]')" "${BOX}/trees/${run}/docs"
   check "fanout: ... starting from the base, not from the newer HEAD" bash -c '[[ ! -e "$1/second.txt" ]]' _ "${BOX}/trees/${run}/docs"
+
+  # --- ak ps --all sees the lanes of a run ------------------------------------------
+  local lanes_seen fanpid
+  fanout_tasks "${tasks}" claude seen
+  ( cd "${FAN_REPO}" && exec env -i HOME="${BOX}/home" PATH="${BOX}/bin:${BASE_PATH}" TMPDIR="${BOX}/tmp" AGENTKIT_KEYCHAIN=off \
+      AGENTKIT_PERMISSIONS=ask "${FAN_URLS[@]}" FAKE_MODE=headless FAKE_SLEEP=4 \
+      bash "${ROOT}/bin/ak" fanout run --tasks "${tasks}" --json >"${BOX}/seen.json" 2>/dev/null ) &
+  fanpid=$!; lanes_seen=""; tries=0
+  while [[ ${tries} -lt 60 && -z "${lanes_seen}" ]]; do
+    ak_split -- ps --all --json
+    lanes_seen="$(json_get "${BOX}/out" '[s["run_id"] for s in d["sessions"] if s["mode"] == "run"]' 2>/dev/null | grep -v '^\[\]$' || true)"
+    tries=$((tries + 1))
+    "${AK_PY}" -c 'import time; time.sleep(0.1)'
+  done
+  wait "${fanpid}"
+  expect_eq "fanout: while a lane runs, ak ps --all lists it with the run's id" "${lanes_seen}" "[\"$(json_get "${BOX}/seen.json" 'd["run_id"]')\"]"
 
   # --- the declared pool ---------------------------------------------------------
   fanout_tasks "${tasks}" claude one two

@@ -16,7 +16,7 @@
     ak install [<cli>…] [--all]
     ak update [<kind-or-cli>…] [--version VERSION] [--take-over] [--json]
     ak last [-c | -r] | ak last ls
-    ak ps [--json]
+    ak ps [--all] [--json]
     ak --skill [setup | orchestrate] | --version | --help
 """
 
@@ -46,7 +46,7 @@ USAGE = """usage:
   ak install [<cli>…] [--all]
   ak update [<kind-or-cli>…] [--version VERSION] [--take-over] [--json]
   ak last [-c | -r] | ak last ls      (back to the last ak launch in this directory)
-  ak ps [--json]                      (the sessions ak launched that are still running, with their account's capacity)
+  ak ps [--all] [--json]              (the sessions ak launched that are still running, with their account's capacity)
   ak --skill [setup | orchestrate] | --version | --help
 
 Kinds: {kinds}

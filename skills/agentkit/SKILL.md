@@ -74,7 +74,7 @@ ak claude -- @src/app.ts    # after --, everything goes to the CLI untouched
 Grammar: `ak <kind> [@profile] [--ask | --auto] [--trust-cwd] [-c | --continue | -r [id] | --resume [id] | -l] [--] [cli args…]`.
 Only a first `@name` is a profile; `@default` is the CLI's own home.
 Inside a Herdr pane, a launch makes Herdr restore it as `ak <kind> @<profile> --resume <id>` after a restart (`AGENTKIT_HERDR_RESUME=0` turns it off). In any terminal, `ak last` relaunches the last `ak <kind> @<profile>` of this directory with `-c` (`ak last -r`: picker; `ak last ls`: the record).
-`ak ps [--json]` lists the sessions `ak` launched that are still running (kind, profile, posture, Herdr pane, and the account's capacity from the usage cache with its age; schema `sessions-v1`). It queries no vendor. An agent started without `ak` has no row: read a missing row as unknown.
+`ak ps [--json]` lists the sessions `ak` launched that are still running (kind, profile, posture, Herdr pane, and the account's capacity from the usage cache with its age; schema `sessions-v1`). It queries no vendor. `--all` also lists headless `ak run` processes (`ak fanout` lanes included). An agent started without `ak` has no row: read a missing row as unknown.
 
 ## Headless runs that choose their account
 

@@ -354,7 +354,8 @@ def attempt(run, lane, moves_left=None):
         before = _leases(run)
         fd = os.open(lane["log"], os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         try:
-            proc = subprocess.Popen(run_argv(run, lane, moves_left), cwd=lane["worktree"], env=run.env, stdin=subprocess.DEVNULL,
+            lane_env = dict(run.env, AGENTKIT_FANOUT_RUN=run.run_id)     # names the run in ak ps --all; ak run drops it
+            proc = subprocess.Popen(run_argv(run, lane, moves_left), cwd=lane["worktree"], env=lane_env, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=fd, **popen)
         finally:
             os.close(fd)

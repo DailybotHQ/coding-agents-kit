@@ -139,5 +139,31 @@ sys.exit(0 if sessions.liveness(doc)[0] is False else 1)' "${rec}" "${ROOT}/lib"
   usage_server_stop
   ak_split -- ps --json
   expect_eq "ps cli: when the CLI exits the session is gone" "$(json_get "${BOX}/out" 'd["sessions"]')" "[]"
-  expect_has "ps cli: ak --help lists the command" "$(ak -- --help)" "ak ps [--json]"
+  expect_has "ps cli: ak --help lists the command" "$(ak -- --help)" "ak ps [--all] [--json]"
+
+  # A headless ak run: listed by ak ps --all while it runs, gone when it ends; the fan-out marker never reaches the CLI.
+  local runner seen_run
+  printf '{"oauthAccount":{"emailAddress":"x"}}\n' > "${BOX}/home/.local/share/agentkit/profiles/claude/work/.claude.json"   # logged in, for ak run
+  ( cd "${BOX}/work" && exec env -i HOME="${BOX}/home" PATH="${BOX}/bin:${BASE_PATH}" TMPDIR="${BOX}/tmp" AGENTKIT_KEYCHAIN=off \
+      FAKE_MODE=headless FAKE_SLEEP=3 FAKE_ENV_NAMES=1 "FAKE_LOG=${BOX}/run-log" AGENTKIT_FANOUT_RUN=20260101-000000-abcd \
+      bash "${ROOT}/bin/ak" run claude @work -- "hi" > "${BOX}/run-out" 2>/dev/null ) &
+  runner=$!; seen_run=""; tries=0
+  while [[ ${tries} -lt 40 && -z "${seen_run}" ]]; do
+    ak_split -- ps --all --json
+    seen_run="$(json_get "${BOX}/out" '[[s["kind"], s["profile"], s["run_id"]] for s in d["sessions"] if s["mode"] == "run"]' 2>/dev/null | grep claude || true)"
+    tries=$((tries + 1))
+    "${AK_PY}" -c 'import time; time.sleep(0.1)'
+  done
+  expect_eq "ps --all: a running ak run is listed, with the fan-out run it belongs to" "${seen_run}" '[["claude", "@work", "20260101-000000-abcd"]]'
+  ak_split -- ps --json
+  expect_eq "ps: ... and ak ps without --all does not list it" "$(json_get "${BOX}/out" '[s["mode"] for s in d["sessions"]]')" "[]"
+  wait "${runner}"
+  expect_has "ps --all: the CLI's variable names were recorded (the check below can see)" "$(cat "${BOX}/run-log")" "ENVNAME=HOME"
+  expect_lacks "ps --all: the fan-out marker never reaches the CLI" "$(cat "${BOX}/run-log")" "ENVNAME=AGENTKIT_FANOUT_RUN"
+  ak_split -- ps --all --json
+  expect_eq "ps --all: when the run ends its record is gone" "$(json_get "${BOX}/out" 'd["sessions"]')" "[]"
+  expect_eq "ps --all: no record file is left behind" "$(sessions_count)" 0
+  ak FAKE_MODE=headless -- run claude @work -- "hi" >/dev/null
+  expect_eq "ps --all: a finished run removed its own record (before anything prunes it)" \
+    "$(find "$(sessions_dir)" -name 'run-*.json' 2>/dev/null | wc -l | tr -d ' ')" 0
 }

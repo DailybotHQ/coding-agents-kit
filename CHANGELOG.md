@@ -15,6 +15,7 @@ permission posture changes.
 
 ### Added
 
+- **`ak ps` shows more.** `--json` carries the effective `thresholds` `{low, critical}` and, per session, `herdr_server` (an opaque id: pane ids are unique per Herdr server, not per host). `ak ps --all` also lists running headless `ak run` processes (`mode` `run`, with `run_id` for fan-out lanes and `owner`). `ak ps` without `--all` lists what it listed before. Additive.
 - **Leases are visible.** With `ak run --pick --owner`, each entry of `attempts` carries `lease: {owner, released}` (or `null` when the lease could not be taken), and `docs/run.md` states its lifetime. Each `ak ps --json` session carries `leases: [{owner, purpose}]` for its account. Additive.
 - **A declared account pool.** `--only @a,@b` on `ak pick` (also with `--kinds`), `ak run --pick` and `ak fanout run`, or `AGENTKIT_POOL=@a,@b` when no flag is given, keeps every choice — failover included — inside those profiles. A profile outside the pool is listed as `outside the pool` and never chosen. Additive; without either nothing changes.
 

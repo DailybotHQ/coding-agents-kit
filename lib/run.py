@@ -76,6 +76,8 @@ class Options(object):
         self.owner = None       # --owner ADDR: hold a lease on the account while an attempt runs
         self.exclude = []       # --exclude @profile: an account the choice leaves out (repeatable)
         self.only = None        # --only @a,@b: the pool the choice keeps to (else AGENTKIT_POOL)
+        self.run_id = None      # the fan-out run this is a lane of (AGENTKIT_FANOUT_RUN), for ak ps --all
+        self.record = None      # this process's session record, removed when the run ends
 
 
 def parse(args, env):
@@ -532,6 +534,9 @@ def _attempt(model, opts, env, cwd, kind_name, profile_token, seen):
     argv = build_argv(prep, opts, cwd)
     if prep.kind.data.get("pre"):
         launch.run_pre(prep)
+    import sessions
+    path = sessions.record_run(env, prep.kind, prep.profile, prep.auto, cwd, opts.run_id, opts.owner)
+    opts.record = path or opts.record
     code, cli_exit, stdout_text, overflow = execute(prep, argv, opts, cwd)
     result_text, reported_error = "", False
     if fmt == "json":
@@ -746,6 +751,18 @@ def _run_picked(model, opts, env, cwd):
 
 
 def main(model, args, env):
+    import sessions
+    env = dict(env)
+    run_id = env.pop(sessions.FANOUT_RUN_VAR, None)    # bookkeeping for ak ps; never reaches the CLI
+    holder = {}
+    try:
+        return _main(model, args, env, run_id, holder)
+    finally:
+        if holder.get("opts") is not None:
+            sessions.forget(holder["opts"].record)
+
+
+def _main(model, args, env, run_id, holder):
     start = time.time()
     fmt = _early_format(args)
     opts = None
@@ -754,6 +771,8 @@ def main(model, args, env):
     cwd = None
     try:
         opts = parse(args, env)
+        opts.run_id = run_id
+        holder["opts"] = opts
         fmt = opts.fmt
         opts.kind = model.canonical(opts.kind)
         if opts.kind not in model.kinds:
