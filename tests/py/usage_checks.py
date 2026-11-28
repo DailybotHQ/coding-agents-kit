@@ -827,8 +827,34 @@ login(WORK_LOGIN, exp=LATER - 10)
 _c, limited, _o = rows_at(["claude", "@work"], LATER + 60)
 check("usage last known: a stored reading with no windows adds nothing", "last_known" not in limited[0], str(limited[0]))
 
+# the stored reading is a file on disk: a damaged one is never shown and never crashes the table
 login(WORK_LOGIN)
 server.set_routes({"/claude": {"json": WINDOWS_OK}, "/codex": {"json": WINDOWS_OK}, "/zai": {"json": ZAI_OK}})
+rows_at(["claude", "@work"], NOW)
+login(WORK_LOGIN, exp=LATER - 10)
+good = json.loads(open(WORK_CACHE).read())
+for what, damage in (("a reset time that is not a time", {"resets_at": "soon"}),
+                     ("a percentage that is not a number", {"used_pct": "many"}),
+                     ("a label that is not text", {"label": 7}),
+                     ("a window length that is not a whole number", {"window_seconds": "long"}),
+                     ("a missing key", None)):
+    bad = copy.deepcopy(good)
+    if damage is None:
+        del bad["row"]["windows"][0]["label"]
+    else:
+        bad["row"]["windows"][0].update(damage)
+    write(WORK_CACHE, json.dumps(bad))
+    code, damaged, out = rows_at(["claude", "@work"], LATER)
+    table = run(["claude", "@work"], ENV, now=LATER)
+    check("usage last known: a stored reading with %s is not shown, and nothing crashes" % what,
+          code == 1 and damaged[0]["status"] == "expired" and "last_known" not in damaged[0]
+          and table[0] == 1 and "last read" not in table[1] and schema_valid(out) == "valid", "%s %s" % (code, damaged))
+write(WORK_CACHE, json.dumps(dict(good, row=dict(good["row"], plan=7))))
+_c, odd, out = rows_at(["claude", "@work"], LATER)
+check("usage last known: a stored plan that is not text is dropped, the windows are kept",
+      odd[0].get("last_known", {}).get("plan", 0) is None and schema_valid(out) == "valid", str(odd[0]))
+
+login(WORK_LOGIN)
 rows_at(["claude", "@work"], NOW)
 
 server.stop()

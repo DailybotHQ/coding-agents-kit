@@ -1204,14 +1204,46 @@ def last_known(env, result, now):
         return None
     windows = []
     for win in row["windows"]:
-        win = dict(win)
-        over = bool(win.get("resets_at")) and epoch_of(win["resets_at"]) <= now
-        win["reset"] = over
-        if over:
-            win["used_pct"] = None
-            win.pop("used", None)
+        win = _stored_window(win, now)
+        if win is None:             # a file on disk: one malformed window and nothing of it is shown
+            return None
         windows.append(win)
-    return {"read_at": iso_utc(int(now) - age), "age_s": age, "plan": row.get("plan"), "windows": windows}
+    plan = row.get("plan")
+    return {"read_at": iso_utc(int(now) - age), "age_s": age, "plan": plan if isinstance(plan, str) else None,
+            "windows": windows}
+
+
+def _stored_window(win, now):
+    """A window read back from the cache file, checked before it is shown
+    (the file may be damaged or hand-edited), with `reset`; None when it is
+    not a usage-v1 window."""
+    def number(value, optional=True):
+        return (value is None and optional) or (isinstance(value, (int, float)) and not isinstance(value, bool))
+
+    if not isinstance(win.get("id"), str) or not isinstance(win.get("label"), str):
+        return None
+    if set(("used_pct", "resets_at", "window_seconds")) - set(win) or not number(win["used_pct"]):
+        return None
+    seconds = win["window_seconds"]
+    if seconds is not None and (not isinstance(seconds, int) or isinstance(seconds, bool)):
+        return None
+    if any(key in win and not number(win[key], optional=False) for key in ("used", "limit")):
+        return None
+    if "unit" in win and not isinstance(win["unit"], str):
+        return None
+    over = False
+    if win["resets_at"] is not None:
+        try:
+            over = isinstance(win["resets_at"], str) and epoch_of(win["resets_at"]) <= now
+        except (ValueError, OverflowError):
+            return None
+        if not isinstance(win["resets_at"], str):
+            return None
+    win = dict(win, reset=over)
+    if over:
+        win["used_pct"] = None
+        win.pop("used", None)
+    return win
 
 
 def _ago(seconds):
