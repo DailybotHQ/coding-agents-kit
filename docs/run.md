@@ -79,6 +79,12 @@ cleans anything: when the work tree changed, the run stops there and says
 `cwd changed`. For retries that start from a clean copy each time, use a
 worktree per task ([Orchestration](orchestration.md)).
 
+**Inside a lane, `ak capacity --self` works.** Each attempt runs with the
+account marker `ak` sets on every launch (`AGENTKIT_ACTIVE_ACCOUNT`), so an
+agent started by `ak run --pick` — or by an `ak fanout` lane — can check its
+own room at task boundaries, and after a failover it reads the account it was
+moved to.
+
 The failed account is left out of the next choice; `--ask` and
 `AGENTKIT_PERMISSIONS=ask` apply to every attempt; each move is one line on
 stderr (`ak: claude @work: account spent; trying another account`).
@@ -125,6 +131,14 @@ honour); for the others the run starts and the CLI's own error, if any, is
 exit 1.
 
 ## `--output-format json`
+
+Schema: [`schema/run-envelope-v1.json`](schema/run-envelope-v1.json). The
+exit codes above are stable; a consumer may branch on 3 ("nothing started")
+as distinct from 1 ("the agent failed"). The closed sets `attempts[].reason`
+(`not ready`, `account spent`, `null`) and `failover` (`null`, `no account
+left`, `limit reached`, `cwd changed`) only ever grow: a new value is a new
+interface minor, listed in the CHANGELOG. Every identifier is a profile name
+— never an e-mail, an account id or a token.
 
 stdout is **exactly one JSON object**, also when the run never started; the
 CLI's own output (its transcript, including its JSON stream) goes to stderr.

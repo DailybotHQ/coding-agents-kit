@@ -453,6 +453,22 @@ value it does not accept; without one the value passes through and the CLI
 validates it (Claude accepts its sonnet/opus/haiku aliases natively).
 
 
+### Window ids across vendors (`--need`)
+
+`--need WIN:PCT` names a window by its id, and ids are the vendor's, not a
+shared vocabulary. What holds today:
+
+| Id | Means | Claude | Codex | Z.AI | Antigravity |
+| --- | --- | --- | --- | --- | --- |
+| `5h` | the 5-hour window | yes | yes | yes | no (its ids name a model family and a period) |
+| `7d` | the 7-day window, all models | yes | yes | no (`weekly`) | no |
+| `7d-<model>` | a 7-day window of one model | per model | no | no | no |
+
+So `--need 5h:40` means the same for Claude, Codex and Z.AI, and `--need
+7d:20` for Claude and Codex only. A kind without that window is not chosen
+(`no 7d window`) — a cross-kind pick that needs a weekly window should list
+only kinds that have one. `ak usage --json` shows each account's ids.
+
 ### The declared pool: `--only`, `AGENTKIT_POOL`
 
 Work is often given a fixed set of accounts. `--only @a,@b` (repeatable; bare

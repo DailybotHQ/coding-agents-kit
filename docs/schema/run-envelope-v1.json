@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/DailybotHQ/coding-agents-kit/blob/v1.5.2/docs/schema/run-envelope-v1.json",
+  "title": "ak run --output-format json (the interface 1 envelope)",
+  "description": "The one JSON object ak run prints with --output-format json, also when the run never started. Part of interface 1: its keys and their meaning are frozen; keys are only ever added. The closed value sets below (attempts[].reason, failover) are additive-only: a new value is a new interface minor and is listed in the CHANGELOG, so a consumer may branch on the values it knows and treat an unknown one as 'stopped for another reason'. Identifiers are profile names (@default, @name), never an e-mail, an account id or a token; no secret value is ever in it. Exit codes are stable: 0 success, 1 agent failure, 2 usage, 3 nothing started (not installed, not logged in, key or profile missing, or with --pick no account with room), 4 timeout, 5 cancelled, >= 64 internal.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["interface", "kind", "profile", "cwd", "exit", "duration_s", "result_text", "cli_exit", "truncated"],
+  "properties": {
+    "interface": { "const": 1 },
+    "kind": { "type": ["string", "null"], "description": "The kind of the last attempt; null when the command line named none." },
+    "profile": { "type": "string", "pattern": "^@", "description": "@default or @name." },
+    "cwd": { "type": ["string", "null"] },
+    "exit": { "type": "integer", "description": "The exit code above; the same as the process's." },
+    "duration_s": { "type": "number", "minimum": 0 },
+    "result_text": { "type": "string" },
+    "cli_exit": { "type": ["integer", "null"], "description": "The CLI's own exit status; null when it never started; negative = killed by that signal." },
+    "truncated": { "type": "boolean" },
+    "error": { "type": "string", "description": "Present only when the run never started: the one-line reason." },
+    "tokens": {
+      "type": "object",
+      "description": "Present on runs that started: the counts the CLI reported; a field it did not report is null, never imputed.",
+      "additionalProperties": false,
+      "required": ["input", "output", "cache_read", "cache_write", "total"],
+      "properties": {
+        "input": { "type": ["integer", "null"], "minimum": 0 },
+        "output": { "type": ["integer", "null"], "minimum": 0 },
+        "cache_read": { "type": ["integer", "null"], "minimum": 0 },
+        "cache_write": { "type": ["integer", "null"], "minimum": 0 },
+        "total": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "attempts": {
+      "type": "array",
+      "description": "Only with --pick: every attempt, in order. Empty when no account had room. The top-level fields describe the last one.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "profile", "exit", "cli_exit", "duration_s", "reason"],
+        "properties": {
+          "kind": { "type": "string" },
+          "profile": { "type": "string", "pattern": "^@" },
+          "exit": { "type": "integer" },
+          "cli_exit": { "type": ["integer", "null"] },
+          "duration_s": { "type": "number", "minimum": 0 },
+          "reason": { "enum": ["not ready", "account spent", null], "description": "Why the run moved on from this attempt; null on the last one. Additive-only." },
+          "lease": {
+            "type": ["object", "null"],
+            "description": "Only with --owner: the lease the attempt held; null when it could not be taken.",
+            "additionalProperties": false,
+            "required": ["owner", "released"],
+            "properties": { "owner": { "type": "string" }, "released": { "type": "boolean" } }
+          }
+        }
+      }
+    },
+    "failover": { "enum": [null, "no account left", "limit reached", "cwd changed"], "description": "Only with --pick: null, or why the run stopped moving to another account. Additive-only." }
+  }
+}

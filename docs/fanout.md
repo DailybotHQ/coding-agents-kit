@@ -141,6 +141,10 @@ surface of its own; interface 1 is unchanged.
 
 No key value and no account identity is ever in it; profiles are names.
 
+These exit codes are stable: 1 (a lane ran and failed) and 3 (no lane could
+start) stay distinct. A lane's `attempts[].reason` takes the values of
+[`ak run`'s closed set](run.md#--output-format-json).
+
 | Exit | Meaning |
 | --- | --- |
 | 0 | every lane exited 0 |

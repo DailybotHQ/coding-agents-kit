@@ -147,4 +147,27 @@ assert c.EXIT_INTERNAL >= 64' "${ROOT}"
       "${ROOT}/install.ps1" "${ROOT}/win" "${ROOT}/skills" >/dev/null; then
     fail "the product works without DeepWorkPlan (no .dwp/ or deepworkplan reference in runtime files)"
   else pass "the product works without DeepWorkPlan (no .dwp/ or deepworkplan reference in runtime files)"; fi
+
+  # Identifiers and closed sets are stated where consumers read them.
+  local name
+  for name in capacity-v1 leases-v1 pick-v1 pick-v2 sessions-v1 usage-v1 fanout-v1 run-envelope-v1; do
+    check "§3 docs/schema/${name}.json says its identifiers are profile names" \
+      grep -q "Identifiers are profile names" "${ROOT}/docs/schema/${name}.json"
+  done
+  check "§3 the run envelope schema closes attempts[].reason and failover, additive-only" "${AK_PY}" -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+reason = d["properties"]["attempts"]["items"]["properties"]["reason"]["enum"]
+failover = d["properties"]["failover"]["enum"]
+ok = set(reason) == {"not ready", "account spent", None} and set(failover) == {None, "no account left", "limit reached", "cwd changed"}
+sys.exit(0 if ok and "additive-only" in d["description"] else 1)' "${ROOT}/docs/schema/run-envelope-v1.json"
+  check "§3 the values ak run emits are exactly the schema's" "${AK_PY}" -c '
+import json, sys
+sys.path.insert(0, sys.argv[2])
+import run
+d = json.load(open(sys.argv[1]))
+emitted = {run.REASON_NOT_READY, run.REASON_SPENT, None}
+stops = {None, run.STOP_NONE_LEFT, run.STOP_LIMIT, run.STOP_CWD}
+sys.exit(0 if emitted == set(d["properties"]["attempts"]["items"]["properties"]["reason"]["enum"])
+         and stops == set(d["properties"]["failover"]["enum"]) else 1)' "${ROOT}/docs/schema/run-envelope-v1.json" "${ROOT}/lib"
 }

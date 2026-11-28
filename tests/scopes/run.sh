@@ -221,6 +221,28 @@ run_failover() {
   ak_split "${base[@]}" -- run claude --pick --exclude @a --exclude @b --cwd "${repo}" --output-format json -- "do it"; status=$?
   expect_eq "run pick: with every account excluded nothing starts" "${status}:$(json_get "${BOX}/out" 'd["attempts"]')" "3:[]"
 
+  # The envelope against its schema, and the account a lane sees.
+  local envschema="${ROOT}/docs/schema/run-envelope-v1.json"
+  failover_prime 10 50; failover_routes 100 50
+  : > "${BOX}/log"
+  ak_split "${base[@]}" FAKE_FAIL_FOR=/claude/a -- run claude --pick --failover 1 --owner test:lead --cwd "${repo}" --output-format json -- "do it"
+  cp "${BOX}/out" "${BOX}/env-pick.json"
+  expect_eq "run schema: a --pick envelope with a failover and leases matches docs/schema/run-envelope-v1.json" \
+    "$("${AK_PY}" "${ROOT}/tests/py/schema_check.py" "${envschema}" "${BOX}/env-pick.json")" "valid"
+  expect_eq "run lane: each attempt's CLI got the account marker of its own account, so ak capacity --self names it" \
+    "$(grep '^AGENTKIT_ACTIVE_ACCOUNT=' "${BOX}/log" | tr '\n' ' ')" "AGENTKIT_ACTIVE_ACCOUNT=claude/@a AGENTKIT_ACTIVE_ACCOUNT=claude/@b "
+  out="$(ak "${FO_URL}" AGENTKIT_ACTIVE_ACCOUNT=claude/@b -- capacity --self --json)"
+  expect_has "run lane: ak capacity --self with that marker reads the account the run moved to" "${out}" '"profile": "@b"'
+  ak_split "${base[@]}" -- run claude @a --cwd "${repo}" --output-format json -- "do it"
+  cp "${BOX}/out" "${BOX}/env-plain.json"
+  expect_eq "run schema: a plain envelope matches it too" "$("${AK_PY}" "${ROOT}/tests/py/schema_check.py" "${envschema}" "${BOX}/env-plain.json")" "valid"
+  ak_split "${base[@]}" -- run claude --pick --only @nobody --cwd "${repo}" --output-format json -- "do it"
+  cp "${BOX}/out" "${BOX}/env-none.json"
+  expect_eq "run schema: a run that never started matches it too" "$("${AK_PY}" "${ROOT}/tests/py/schema_check.py" "${envschema}" "${BOX}/env-none.json")" "valid"
+  printf '{"interface":1,"kind":"claude","profile":"@a","cwd":"/x","exit":1,"duration_s":0,"result_text":"","cli_exit":1,"truncated":false,"attempts":[{"kind":"claude","profile":"@a","exit":1,"cli_exit":1,"duration_s":0,"reason":"felt tired"}],"failover":null}' > "${BOX}/env-bad.json"
+  expect_has "run schema: a reason outside the closed set does not validate" \
+    "$("${AK_PY}" "${ROOT}/tests/py/schema_check.py" "${envschema}" "${BOX}/env-bad.json")" "not in"
+
   # The declared pool.
   failover_prime 10 50
   ak_split "${base[@]}" -- run claude --pick --only @b --cwd "${repo}" --output-format json -- "do it"; status=$?
