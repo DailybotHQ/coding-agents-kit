@@ -312,5 +312,97 @@ code, lines = clean(RUN_W)
 check("fanout clean: ... and cleaned, leaving DIR itself in place",
       code == 0 and not os.path.exists(os.path.join(trees, RUN_W)) and os.path.isdir(trees), "%s %s" % (code, lines))
 
+
+# ------------------------------------------------------- --branch-prefix and clean
+
+check("prefix: valid prefixes are accepted", all(fanout.valid_prefix(p) for p in ("dwp", "dwp/PLAN_014", "a.b/c-d_e")))
+check("prefix: what git or a path would misread is refused",
+      not any(fanout.valid_prefix(p) for p in ("", "/dwp", "dwp/", "dwp//x", "dwp/../x", "-x", "dwp/.x", "x.lock", "a/b.", "a b", "a~b",
+                                                "a^b", "a:b", "x" * 101, None)))
+check("prefix: a lane's branch is <prefix>/<id>, else ak/<run>/<id>",
+      fanout.branch_name("R", "one", "dwp/P") == "dwp/P/one" and fanout.branch_name("R", "one") == "ak/R/one")
+
+
+def new_prefixed_run(repo, base, run_id, ids, prefix):
+    directory, doc = new_run(repo, base, run_id, [], status="finished")
+    lanes = []
+    for tid in ids:
+        tree = os.path.join(directory, "wt", tid)
+        os.makedirs(os.path.dirname(tree), exist_ok=True)
+        assert g(repo, "worktree", "add", "-q", "-b", "%s/%s" % (prefix, tid), tree, base)[0] == 0
+        lanes.append({"id": tid, "kind": "claude", "branch": "%s/%s" % (prefix, tid), "worktree": tree,
+                      "log": os.path.join(directory, tid + ".log"), "created": True, "exit": 0})
+    rewrite(directory, lambda d: d.update(lanes=lanes, branch_prefix=prefix))
+    return directory, dict(doc, lanes=lanes, branch_prefix=prefix)
+
+
+RUN_P = "20260101-000000-5555"
+dir_p, doc_p = new_prefixed_run(REPO, BASE, RUN_P, ["one", "two"], "dwp/PLAN_X")
+code, lines = clean(RUN_P)
+check("prefix clean: lanes on <prefix>/<id> are cleaned, worktree and branch",
+      code == 0 and g(REPO, "branch", "--list", "dwp/PLAN_X/*")[1] == "" and not os.path.exists(dir_p), "%s %s" % (code, lines))
+
+# an edited prefix can never reach a branch the run did not make
+g(REPO, "branch", "keep/one", BASE)                         # the user's own branch, fully merged
+RUN_Q = "20260101-000000-6666"
+dir_q, doc_q = new_prefixed_run(REPO, BASE, RUN_Q, ["one"], "dwp/PLAN_Y")
+rewrite(dir_q, lambda d: d.update(branch_prefix="keep"))
+code, lines = clean(RUN_Q, discard=True)
+check("prefix clean: a record whose prefix was edited to name another branch keeps that lane (the worktree is not on it)",
+      code == 1 and any(line.startswith("kept") and "is not on branch keep/one" in line for line in lines)
+      and g(REPO, "rev-parse", "-q", "--verify", "refs/heads/keep/one")[0] == 0, "%s %s" % (code, lines))
+rewrite(dir_q, lambda d: d.update(branch_prefix="dwp/PLAN_Y"))
+g(REPO, "worktree", "remove", "--force", doc_q["lanes"][0]["worktree"])
+rewrite(dir_q, lambda d: d.update(branch_prefix="keep"))
+code, lines = clean(RUN_Q, discard=True)
+check("prefix clean: with the worktree gone, a prefixed branch is never deleted (it cannot be proven the run's)",
+      code == 0 and g(REPO, "rev-parse", "-q", "--verify", "refs/heads/keep/one")[0] == 0
+      and any("left" in line and "cannot be proven" in line for line in lines), "%s %s" % (code, lines))
+check("prefix clean: ... and the run's own branch stays too (not proven either); the user deletes it by name",
+      g(REPO, "rev-parse", "-q", "--verify", "refs/heads/dwp/PLAN_Y/one")[0] == 0)
+g(REPO, "branch", "-D", "dwp/PLAN_Y/one")
+RUN_B = "20260101-000000-4444"
+dir_b, doc_b = new_prefixed_run(REPO, BASE, RUN_B, ["one"], "dwp/PLAN_Z")
+rewrite(dir_b, lambda d: d.update(branch_prefix="../../x"))
+code, lines = clean(RUN_B, discard=True)
+check("prefix clean: a prefix that is not one keeps the lane", code == 1 and any("not one" in line for line in lines), str(lines))
+rewrite(dir_b, lambda d: d.update(branch_prefix="dwp/PLAN_Z"))
+check("prefix clean: restored, it cleans", clean(RUN_B)[0] == 0)
+g(REPO, "branch", "-D", "keep/one")
+
+# per-task timeout and exclude reach the lane's argv
+import kinds  # noqa: E402
+tasks_file = os.path.join(TMP, "per-task.json")
+with open(tasks_file, "w") as handle:
+    json.dump({"tasks": [{"id": "a", "prompt": "x", "kind": "claude", "timeout": 90, "exclude": ["@work", "@1"]},
+                         {"id": "b", "prompt": "y", "kind": "claude"}]}, handle)
+tasks = fanout.read_tasks(tasks_file, kinds.load(), None, [])
+check("per-task: timeout and exclude are read and normalised",
+      tasks[0]["timeout"] == 90 and tasks[0]["exclude"] == ["@work", "@default"] and tasks[1]["timeout"] is None and tasks[1]["exclude"] == [],
+      str(tasks))
+
+
+class PerTaskRun(object):
+    owner, spent = "fanout:x", []
+    opts = {"failover": 1, "fallback": [], "timeout": "600", "ask": False, "trust_cwd": False}
+
+
+argv_a = fanout.run_argv(PerTaskRun, {"kind": "claude", "worktree": "/w/a", "prompt": "x", "timeout": 90, "exclude": ["@work"]})
+argv_b = fanout.run_argv(PerTaskRun, {"kind": "claude", "worktree": "/w/b", "prompt": "y", "timeout": None, "exclude": []})
+check("per-task: a task's timeout wins over --timeout; its excludes are added",
+      argv_a[argv_a.index("--timeout") + 1] == "90" and "@work" in argv_a and argv_b[argv_b.index("--timeout") + 1] == "600",
+      "%s | %s" % (argv_a, argv_b))
+for label, task in (("a timeout of 0", {"timeout": 0}), ("a timeout that is text", {"timeout": "90"}), ("a timeout of true", {"timeout": True}),
+                    ("an exclude that is not a list", {"exclude": "@work"}), ("an exclude without @", {"exclude": ["work"]}),
+                    ("an exclude that is not a profile name", {"exclude": ["@bad/name"]})):
+    with open(tasks_file, "w") as handle:
+        json.dump({"tasks": [dict({"id": "a", "prompt": "x", "kind": "claude"}, **task)]}, handle)
+    try:
+        fanout.read_tasks(tasks_file, kinds.load(), None, [])
+        refused = False
+    except AkError as exc:
+        refused = exc.code == 2
+    check("per-task: %s is a usage error" % label, refused)
+
 if FAILS:
     sys.exit(1)

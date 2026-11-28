@@ -3,7 +3,8 @@
 ```
 ak fanout run --tasks FILE|- [--kind KIND] [--fallback KIND,KIND] [--base REF]
               [--max-parallel N] [--failover N] [--timeout SECONDS] [--owner ADDR]
-              [--worktrees DIR] [--only @a,@b] [--ask] [--trust-cwd] [--json]
+              [--worktrees DIR] [--only @a,@b] [--branch-prefix P] [--label TEXT]
+              [--ask] [--trust-cwd] [--json]
 ak fanout ls
 ak fanout clean <run-id> [--discard]
 ```
@@ -33,6 +34,10 @@ in each worktree and merging what passes is still yours.
   `-`).
 - `kind` is optional per task; `--kind` is the kind of every task that names
   none.
+- `timeout` (seconds, above 0, at most a day) and `exclude` (a list of
+  `@profile`s) are optional per task: a task's own `timeout` wins over
+  `--timeout`, and its `exclude` is added to the run's.
+- An id is lowercase: `T-1` is refused, not lowercased — write `t-1`.
 - Any other key, and anything else wrong with the list, is a usage error
   (exit 2) **before anything is created**: no record, no worktree, no branch.
 
@@ -74,6 +79,8 @@ opt-out always wins. A new worktree is a folder the CLI has not seen: pass
 | `--fallback KIND,KIND` | further kinds a lane may fall back to, in priority order |
 | `--timeout SECONDS` | per attempt |
 | `--base REF` | the commit every lane starts from |
+| `--branch-prefix P` | lanes on `P/<task-id>` (for a plan: `dwp/PLAN_014`) instead of `ak/<run-id>/<task-id>`; refused, before anything is created, when one of those branches already exists |
+| `--label TEXT` | up to 80 printable characters echoed in the result and the record — the plan or batch the run serves |
 | `--only @a,@b` | lanes use only these profiles ([the declared pool](usage.md#the-declared-pool---only-agentkit_pool)); default `AGENTKIT_POOL` |
 
 ## When an account runs dry
@@ -120,6 +127,7 @@ surface of its own; interface 1 is unchanged.
 | Key | Meaning |
 | --- | --- |
 | `run_id`, `repo`, `base`, `owner` | the run, the repository's top level, the base commit, the lease owner |
+| `label`, `branch_prefix` | as given, or `null` |
 | `exit` | the command's exit code |
 | `summary` | `ok`, `failed`, `not_started` — lane counts |
 | `lanes[]` | one entry per task, in the order given |
@@ -186,8 +194,11 @@ run 20261201-101500-3fa2: 1 lane kept; its record stays
 this holds: it is in the run's record; it is where this run puts a lane
 (`…/<run-id>/wt/<task-id>`, or `…/<run-id>/<task-id>` under `--worktrees`);
 git lists it as a linked worktree of the recorded repository; and it is its
-own git top level. The branch it deletes is always `ak/<run-id>/<task-id>`,
-computed, never read from the record. A record that was edited to name
+own git top level. The branch it deletes is computed — `ak/<run-id>/<task-id>`,
+or `<prefix>/<task-id>` for a run with `--branch-prefix` — never read from
+the record. A prefixed name is no longer the run's alone, so such a branch is
+deleted only when the lane's proven worktree has it checked out; when the
+worktree is already gone, the branch is left in place and named. A record that was edited to name
 anything else — another directory, the repository, another run's worktree —
 makes that lane *kept*, with or without `--discard`. A run that is still
 running is left alone.

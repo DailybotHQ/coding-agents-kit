@@ -162,6 +162,39 @@ scope_fanout() {
   wait "${fanpid}"
   expect_eq "fanout: while a lane runs, ak ps --all lists it with the run's id" "${lanes_seen}" "[\"$(json_get "${BOX}/seen.json" 'd["run_id"]')\"]"
 
+  # --- a fan-out that fits a plan: --branch-prefix, --label, per-task limits -------------
+  fanout_tasks "${tasks}" claude t-1 t-2
+  fanout_run -- fanout run --tasks "${tasks}" --branch-prefix dwp/PLAN_014 --label PLAN_014 --json; status=$?
+  expect_eq "fanout plan: lanes land on <prefix>/<id>; the label and prefix are echoed" \
+    "${status}:$(json_get "${BOX}/out" '[d["label"], d["branch_prefix"], [l["branch"] for l in d["lanes"]]]')" \
+    '0:["PLAN_014", "dwp/PLAN_014", ["dwp/PLAN_014/t-1", "dwp/PLAN_014/t-2"]]'
+  expect_eq "fanout plan: the branches exist in the repository" \
+    "$(fanout_git "${FAN_REPO}" branch --list 'dwp/PLAN_014/*' | wc -l | tr -d ' ')" 2
+  run="$(json_get "${BOX}/out" 'd["run_id"]')"
+  expect_eq "fanout plan: the record keeps the label and the prefix" \
+    "$(json_get "${BOX}/home/.local/state/agentkit/fanout/${run}/run.json" '[d["label"], d["branch_prefix"]]')" '["PLAN_014", "dwp/PLAN_014"]'
+  before="$(fanout_side_effects)"
+  fanout_run -- fanout run --tasks "${tasks}" --branch-prefix dwp/PLAN_014 --json; status=$?
+  expect_eq "fanout plan: a branch that already exists refuses the run (exit 2) before anything is created" \
+    "${status}:$(fanout_side_effects)" "2:${before}"
+  expect_has "fanout plan: ... naming the branch" "$(cat "${BOX}/err")" "branch dwp/PLAN_014/t-1 already exists"
+  out="$(ak -- fanout clean "${run}")"; status=$?
+  expect_eq "fanout plan: clean removes prefixed lanes and their branches" \
+    "${status}:$(fanout_git "${FAN_REPO}" branch --list 'dwp/PLAN_014/*' | wc -l | tr -d ' ')" "0:0"
+  fanout_run -- fanout run --tasks "${tasks}" --label "$(printf 'plan\tx')" --json; status=$?
+  expect_eq "fanout plan: a label with a control character is a usage error" "${status}" 2
+  for row in "--branch-prefix ../x" "--branch-prefix /x" ; do
+    # shellcheck disable=SC2086  # the words of one command line
+    fanout_run -- fanout run --tasks "${tasks}" ${row} --json; status=$?
+    expect_eq "fanout plan: '${row}' is a usage error" "${status}" 2
+  done
+  "${AK_PY}" -c 'import json, sys; json.dump({"tasks": [{"id": "slow", "prompt": "x", "kind": "claude", "timeout": 1}]}, open(sys.argv[1], "w"))' "${tasks}"
+  fanout_run FAKE_SLEEP=5 -- fanout run --tasks "${tasks}" --timeout 600 --failover 0 --json; status=$?
+  expect_eq "fanout plan: a task's own timeout wins over --timeout (exit 4)" "${status}:$(json_get "${BOX}/out" 'd["lanes"][0]["exit"]')" "1:4"
+  "${AK_PY}" -c 'import json, sys; json.dump({"tasks": [{"id": "picky", "prompt": "x", "kind": "claude", "exclude": ["@a"]}]}, open(sys.argv[1], "w"))' "${tasks}"
+  fanout_run -- fanout run --tasks "${tasks}" --json; status=$?
+  expect_eq "fanout plan: a task's own exclude keeps its lane off that account" "${status}:$(json_get "${BOX}/out" 'd["lanes"][0]["profile"]')" "0:@b"
+
   # --- the declared pool ---------------------------------------------------------
   fanout_tasks "${tasks}" claude one two
   fanout_run -- fanout run --tasks "${tasks}" --only @b --max-parallel 1 --json; status=$?

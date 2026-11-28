@@ -170,8 +170,10 @@ profile and its headroom, nothing else.
   account, and `ak fanout clean` — and only when the path is in the run's
   record, has the place and name the run gives its lanes, is a linked
   worktree of the recorded repository and is its own git top level; the
-  branch it deletes is computed from the run and the lane, never read from
-  the record. A branch that holds commits is never reset, and is deleted
+  branch it deletes is computed from the run and the lane (or the run's
+  `--branch-prefix` and the lane), never read from the record, and a
+  prefixed branch is deleted only when the proven worktree has it checked
+  out. A branch that holds commits is never reset, and is deleted
   only with `--discard`. It never merges, pushes or rebases. A lane's
   transcript holds whatever its CLI printed: treat the log files like the
   CLI's own session files.
