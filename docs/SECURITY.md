@@ -149,7 +149,7 @@ profile and its headroom, nothing else.
   never reaches the usage cache, `ak capacity` or `ak pick`.
 - **Session records** (`<state>/sessions/`, `0600` files in a `0700`
   directory): written by an interactive launch, read and pruned by `ak ps`.
-  They hold names, a directory, times and a process id — never a key, a
+  They hold names, a directory, times, a process id and the host's name — never a key, a
   token, a session id, an account identity or the CLI's environment. `ak ps`
   joins them to the usage cache only: it makes no request, refreshes no
   login and writes nothing but the removal of ended records. The pane id is

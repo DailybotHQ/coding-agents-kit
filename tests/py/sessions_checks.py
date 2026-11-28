@@ -61,7 +61,8 @@ def doc_of(path):
 
 path = sessions.record(env_for(), MODEL.kind("claude"), "work", True, now=NOW)
 doc = doc_of(path) if path else {}
-KEYS = ["cli", "cwd", "herdr_pane", "kind", "pid", "posture", "proc_start", "profile", "provider", "schema", "started_at"]
+KEYS = ["cli", "cwd", "herdr_pane", "host", "kind", "pid", "posture", "proc_start", "profile", "provider", "schema",
+        "started_at"]
 check("sessions record: one file under the state directory's sessions/",
       path is not None and os.path.dirname(path) == os.path.join(STATE, "sessions") and len(files()) == 1, str(files()))
 check("sessions record: it holds exactly the documented keys", sorted(doc) == KEYS, str(sorted(doc)))
@@ -191,7 +192,7 @@ def sleeper():
 
 
 def plant(name, **fields):
-    doc = {"schema": sessions.RECORD_SCHEMA, "pid": os.getpid(), "proc_start": sessions.proc_start(os.getpid()),
+    doc = {"schema": sessions.RECORD_SCHEMA, "host": sessions.host(), "pid": os.getpid(), "proc_start": sessions.proc_start(os.getpid()),
            "kind": "claude", "cli": "claude", "provider": None, "profile": "@work", "cwd": os.path.join(TMP, "repo"),
            "started_at": int(NOW), "posture": "auto", "herdr_pane": None}
     doc.update(fields)
@@ -338,6 +339,16 @@ check("ps: when the processes end, their sessions are gone and so are their file
       [r["pid"] for r in after] == [os.getpid()] and sorted(os.listdir(PS_DIR)) == ["2-mine.json", "7-damaged.json"],
       "%s %s" % (after, sorted(os.listdir(PS_DIR))))
 
+# another host's records (a state directory shared with a container): not ours to list, end or remove
+plant("8-elsewhere-live", host="another-host", started_at=int(NOW) - 900)
+plant("9-elsewhere-dead", host="another-host", pid=gone.pid, proc_start="x", started_at=int(NOW) - 900)
+code, out = ps()
+check("ps: a record written on another host is not listed, whatever its process id here",
+      [r["pid"] for r in json.loads(out)["sessions"]] == [os.getpid()] and len(json.loads(out)["sessions"]) == 1, out[:300])
+check("ps: ... and is never removed, even when that id is dead here",
+      {"8-elsewhere-live.json", "9-elsewhere-dead.json"} <= set(os.listdir(PS_DIR)), str(sorted(os.listdir(PS_DIR))))
+check("sessions record: the record names the host that wrote it", doc_of(path)["host"] == sessions.host() and sessions.host())
+
 # the sweep: ended records do not pile up when nobody runs ak ps
 SW_STATE = os.path.join(TMP, "sweep-state")
 SW_ENV = env_for({"AGENTKIT_STATE_DIR": SW_STATE})
@@ -351,6 +362,12 @@ check("sessions sweep: up to %d records nothing is removed at launch" % sessions
       str(count_before))
 check("sessions sweep: past that, a launch clears the records of processes that are gone and keeps the live one",
       len(names) == 1 and names[0].startswith("%d-" % os.getpid()), str(names))
+for i in range(sessions.SWEEP_AT + 1):
+    state.write_json(os.path.join(SW_STATE, "sessions", "%d-far.json" % i),
+                     dict(doc_of(path), host="another-host", pid=dead, started_at=int(NOW) + i))
+sessions.record(SW_ENV, MODEL.kind("claude"), "work", True, now=NOW + 2000)
+check("sessions sweep: it never removes another host's records",
+      len([n for n in os.listdir(os.path.join(SW_STATE, "sessions")) if n.endswith("-far.json")]) == sessions.SWEEP_AT + 1)
 
 if FAILS:
     sys.exit(1)

@@ -14,6 +14,10 @@ account identity or anything the CLI wrote.
 
 Recording is best effort: whatever goes wrong, the launch goes on unchanged.
 
+A record belongs to the host that wrote it (`host`): a process id says
+nothing on another machine or in another container, so a reader lists,
+ends and removes only the records of its own host.
+
 A record ends when its process does. The process id is ak's own: on POSIX ak
 replaces itself with the CLI (same id, same start time), on Windows ak stays
 the parent for as long as the CLI runs. A record is live only while that id
@@ -24,6 +28,7 @@ be read the record lives on the id alone and says so (`verified` False).
 
 import os
 import re
+import socket
 import subprocess
 import time
 
@@ -39,6 +44,17 @@ PS_TIMEOUT = 2.0
 
 def directory(env):
     return os.path.join(state.root(env), DIRECTORY)
+
+
+def host():
+    """This machine's name, as far as process ids are concerned: a process
+    id means something only on the host (or in the container) that gave it.
+    A state directory shared between a host and its containers holds records
+    of both, and each side must judge only its own."""
+    try:
+        return socket.gethostname()[:255] or "unknown"
+    except OSError:
+        return "unknown"
 
 
 # ----------------------------------------------------- process start time
@@ -110,7 +126,7 @@ def record(env, kind, profile_name, auto, now=None, pid=None, start=proc_start):
     try:
         pid = os.getpid() if pid is None else pid
         now = time.time() if now is None else now
-        doc = {"schema": RECORD_SCHEMA, "pid": pid, "proc_start": start(pid), "kind": kind.name,
+        doc = {"schema": RECORD_SCHEMA, "host": host(), "pid": pid, "proc_start": start(pid), "kind": kind.name,
                "cli": kind.cli_name, "provider": kind.provider_name or None, "profile": profiles.label(profile_name),
                "cwd": os.path.realpath(os.getcwd()), "started_at": int(now), "posture": "auto" if auto else "ask",
                "herdr_pane": pane_of(env)}
@@ -136,6 +152,8 @@ def valid(doc):
         if not isinstance(doc.get(key), int) or isinstance(doc.get(key), bool) or doc[key] < 0:
             return False
     if doc["pid"] == 0 or not all(_text(doc.get(key), 128) for key in ("kind", "cli", "profile")):
+        return False
+    if not _text(doc.get("host"), 255):
         return False
     if not doc["profile"].startswith("@") or not _text(doc.get("cwd")) or doc.get("posture") not in POSTURES:
         return False
@@ -193,9 +211,9 @@ def sweep(env, alive=_alive):
         entries = read_all(env)
         if len(entries) <= SWEEP_AT:
             return 0
-        removed = 0
+        removed, here = 0, host()
         for path, doc in entries:
-            if doc is not None and not alive(doc["pid"]):
+            if doc is not None and doc["host"] == here and not alive(doc["pid"]):
                 removed += _remove(path)
         return removed
     except Exception:       # best effort, like the record itself
@@ -232,8 +250,11 @@ def live_sessions(env, alive=_alive, start=proc_start):
     Herdr pane only the newest is kept (the others stay on disk: their
     processes are alive)."""
     kept = []
+    here = host()
     for path, doc in read_all(env):
         if doc is None:             # not a record: left alone, never an error
+            continue
+        if doc["host"] != here:     # another host's or container's process ids: not ours to judge or remove
             continue
         live, verified = liveness(doc, alive, start)
         if not live:

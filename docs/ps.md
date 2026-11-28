@@ -46,6 +46,11 @@ up because nobody ran `ak ps`, a later launch clears the ended ones.
 Of several live sessions that name the same Herdr pane, only the newest is
 listed.
 
+A record belongs to the host that wrote it. When the state directory is
+shared between a machine and its containers, each side lists, ends and
+removes only its own sessions: a process id means nothing across that
+boundary.
+
 ## What is not listed
 
 - **An agent started without `ak`** (a bare `claude`, an IDE) has no record.
