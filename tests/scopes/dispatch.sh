@@ -92,8 +92,8 @@ scope_dispatch() {
   dispatch_case "codex-glm -c" "-p|glm|resume|--last" ZAI_CODING_API_KEY=fake-zai-one
   dispatch_case "codex-xai -r abc" "-p|xai|resume|abc" XAI_API_KEY=fake-xai-one
   dispatch_case "opencode-xai -c" "-m|xai/grok-4.3|--continue" XAI_API_KEY=fake-xai-one
-  dispatch_case "opencode-glm" "-m|zai-coding-plan/glm-5.3" ZAI_CODING_API_KEY=fake-zai-one
-  dispatch_case "pi-glm -r abc" "--provider|zai-glm|--model|glm-5.3|--models|zai-glm/glm-5.3,zai-glm/glm-5.3-flash|--session|abc" ZAI_CODING_API_KEY=fake-zai-one
+  dispatch_case "opencode-glm" "-m|zai-coding-plan/glm-5.4" ZAI_CODING_API_KEY=fake-zai-one
+  dispatch_case "pi-glm -r abc" "--provider|zai-glm|--model|glm-5.4|--models|zai-glm/glm-5.4,zai-glm/glm-5.3-flash|--session|abc" ZAI_CODING_API_KEY=fake-zai-one
   dispatch_case "pi-azure" "--provider|azure-foundry|--model|my-dep|--models|azure-foundry/my-dep" \
     AZURE_OPENAI_API_KEY=fake-azure-one AZURE_OPENAI_RESOURCE=res AZURE_OPENAI_MODEL_DAILY=my-dep
   out="$(ak ZAI_CODING_API_KEY=fake-zai-one -- claude-glm -c)"
@@ -130,7 +130,7 @@ scope_dispatch() {
 
   # The verbs around launching.
   out="$(ak -- --version)"
-  expect_eq "ak --version" "${out}" "agentkit 1.5.2 (interface 1)"
+  expect_eq "ak --version" "${out}" "agentkit 1.6.0 (interface 1)"
   out="$(ak)"; status=$?
   expect_eq "ak with no arguments lists the kinds" "${status}:$(grep -c '^claude-glm ' <<<"${out}")" "0:1"
   expect_has "ak with no arguments shows what is installed" "${out}" "${BOX}/bin/claude"
@@ -181,4 +181,31 @@ scope_dispatch() {
   chmod 644 "${BOX}/home/.config/agentkit/env"
   out="$(ak -- claude)"
   expect_has "a readable env file triggers a chmod 600 warning" "${out}" "chmod 600"
+
+  # The model policy (lib/models.py) on interactive launches.
+  py_checks models_checks.py
+  box_new models claude grok
+  box_posture ask
+  local policy="${BOX}/models.toml" out status
+  printf '[claude]\ndefault = "sonnet"\ndeny = ["haiku"]\n[claude.classes]\nreasoning = "opus"\nexecution = "sonnet"\n[grok]\nfloor = "4.5"\ndefault = "grok-4.6"\n' > "${policy}"
+  out="$(ak AGENTKIT_MODELS="${policy}" -- claude --class reasoning)"
+  expect_eq "models: ak claude --class reasoning launches the class's model" "$(grammar_argv "${out}")" "--model|opus"
+  out="$(ak AGENTKIT_MODELS="${policy}" -- claude)"
+  expect_eq "models: ak claude with no class launches the policy default" "$(grammar_argv "${out}")" "--model|sonnet"
+  out="$(ak AGENTKIT_MODELS="${policy}" -- claude --model opus -c)"
+  expect_eq "models: an explicit --model wins, and the session flag stays" "$(grammar_argv "${out}")" "--continue|--model|opus"
+  out="$(ak AGENTKIT_MODELS="${policy}" -- claude --model haiku)"; status=$?
+  expect_eq "models: a denied model is refused (exit 2) and the CLI never starts" "${status}:$(printf '%s' "${out}" | grep -c '^CLI=')" "2:0"
+  expect_has "models: ... naming the policy" "${out}" "denied by the model policy for claude"
+  out="$(ak AGENTKIT_MODELS="${policy}" -- grok)"; status=$?
+  expect_eq "models: a grok policy is refused while ak knows no grok model flag; the CLI never starts" \
+    "${status}:$(printf '%s' "${out}" | grep -c '^CLI=')" "2:0"
+  out="$(ak AGENTKIT_MODELS="${policy}" -- claude --class thinking)"; status=$?
+  expect_eq "models: an unknown class is a usage error" "${status}" 2
+  out="$(ak -- claude)"
+  expect_lacks "models: without a policy file no model is added" "$(argv_of "${out}")" "--model"
+  printf '[claude]\nmodel = "x"\n' > "${policy}"
+  out="$(ak AGENTKIT_MODELS="${policy}" -- claude)"; status=$?
+  expect_eq "models: a policy file with an unknown key stops the launch (exit 2), naming the file" \
+    "${status}:$(printf '%s' "${out}" | grep -c "${policy}")" "2:1"
 }

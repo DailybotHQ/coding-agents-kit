@@ -452,6 +452,43 @@ knowledge. A CLI that declares a `models` list in providers.toml refuses a
 value it does not accept; without one the value passes through and the CLI
 validates it (Claude accepts its sonnet/opus/haiku aliases natively).
 
+
+### Window ids across vendors (`--need`)
+
+`--need WIN:PCT` names a window by its id, and ids are the vendor's, not a
+shared vocabulary. What holds today:
+
+| Id | Means | Claude | Codex | Z.AI | Antigravity |
+| --- | --- | --- | --- | --- | --- |
+| `5h` | the 5-hour window | yes | yes | yes | no (its ids name a model family and a period) |
+| `7d` | the 7-day window, all models | yes | yes | no (`weekly`) | no |
+| `7d-<model>` | a 7-day window of one model | per model | no | no | no |
+
+So `--need 5h:40` means the same for Claude, Codex and Z.AI, and `--need
+7d:20` for Claude and Codex only. A kind without that window is not chosen
+(`no 7d window`) — a cross-kind pick that needs a weekly window should list
+only kinds that have one. `ak usage --json` shows each account's ids.
+
+### Choosing by task class: `--class`
+
+`ak pick <kind> --class reasoning|execution` judges accounts by the model the
+[model policy](models.md) names for that class (its model-only weekly windows
+count). With `--kinds`, `--class C` applies to every kind and `--class-for
+K=C` to one; the pick-v2 launch argv then carries `--class` (never a model you
+did not ask for), and a kind the policy refuses is skipped for the next.
+
+### The declared pool: `--only`, `AGENTKIT_POOL`
+
+Work is often given a fixed set of accounts. `--only @a,@b` (repeatable; bare
+names work too) keeps the choice inside that set, and so does the variable
+`AGENTKIT_POOL=@a,@b` when no `--only` is given — `--only` wins over it. A
+profile outside the pool is never chosen, however much room it has: it is
+listed among the candidates as `outside the pool`, and `--allow-unknown` does
+not admit it either. `--exclude` still applies inside the pool. A pool that
+names no account with room is exit 1, and the message names the pool. The
+same flag and variable apply to `ak run --pick` and to every lane of
+`ak fanout`.
+
 ## Windows, macOS and Linux
 
 One code path everywhere; only where a login lives differs.

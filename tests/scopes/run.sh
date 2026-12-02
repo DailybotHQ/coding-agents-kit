@@ -190,6 +190,10 @@ run_failover() {
   expect_has "run owner: while the attempt runs the account is leased to the owner" "${lease_seen}" "claude @a  test:lead"
   expect_has "run owner: ... with its purpose" "${lease_seen}" "ak run"
   expect_eq "run owner: the lease is released when the run ends" "$(ak -- lease ls)" "no active lease"
+  expect_eq "run owner: the attempt says which lease it held and that it was released" \
+    "$(json_get "${BOX}/out" '[a["lease"] for a in d["attempts"]]')" '[{"owner": "test:lead", "released": true}]'
+  ak_split "${base[@]}" -- run claude --pick --cwd "${repo}" --output-format json -- "do it"
+  expect_eq "run owner: without --owner an attempt has no lease key" "$(json_get "${BOX}/out" '["lease" in a for a in d["attempts"]]')" '[false]'
   ak_split "${base[@]}" FAKE_SLEEP=5 -- run claude --pick --owner test:lead --timeout 1 --cwd "${repo}" --output-format json -- "do it"
   expect_eq "run owner: ... also after a timeout" "$(ak -- lease ls)" "no active lease"
   failover_prime 10 50; failover_routes 100 50
@@ -217,8 +221,64 @@ run_failover() {
   ak_split "${base[@]}" -- run claude --pick --exclude @a --exclude @b --cwd "${repo}" --output-format json -- "do it"; status=$?
   expect_eq "run pick: with every account excluded nothing starts" "${status}:$(json_get "${BOX}/out" 'd["attempts"]')" "3:[]"
 
+  # The envelope against its schema, and the account a lane sees.
+  local envschema="${ROOT}/docs/schema/run-envelope-v1.json"
+  failover_prime 10 50; failover_routes 100 50
+  : > "${BOX}/log"
+  ak_split "${base[@]}" FAKE_FAIL_FOR=/claude/a -- run claude --pick --failover 1 --owner test:lead --cwd "${repo}" --output-format json -- "do it"
+  cp "${BOX}/out" "${BOX}/env-pick.json"
+  expect_eq "run schema: a --pick envelope with a failover and leases matches docs/schema/run-envelope-v1.json" \
+    "$("${AK_PY}" "${ROOT}/tests/py/schema_check.py" "${envschema}" "${BOX}/env-pick.json")" "valid"
+  expect_eq "run lane: each attempt's CLI got the account marker of its own account, so ak capacity --self names it" \
+    "$(grep '^AGENTKIT_ACTIVE_ACCOUNT=' "${BOX}/log" | tr '\n' ' ')" "AGENTKIT_ACTIVE_ACCOUNT=claude/@a AGENTKIT_ACTIVE_ACCOUNT=claude/@b "
+  out="$(ak "${FO_URL}" AGENTKIT_ACTIVE_ACCOUNT=claude/@b -- capacity --self --json)"
+  expect_has "run lane: ak capacity --self with that marker reads the account the run moved to" "${out}" '"profile": "@b"'
+  ak_split "${base[@]}" -- run claude @a --cwd "${repo}" --output-format json -- "do it"
+  cp "${BOX}/out" "${BOX}/env-plain.json"
+  expect_eq "run schema: a plain envelope matches it too" "$("${AK_PY}" "${ROOT}/tests/py/schema_check.py" "${envschema}" "${BOX}/env-plain.json")" "valid"
+  ak_split "${base[@]}" -- run claude --pick --only @nobody --cwd "${repo}" --output-format json -- "do it"
+  cp "${BOX}/out" "${BOX}/env-none.json"
+  expect_eq "run schema: a run that never started matches it too" "$("${AK_PY}" "${ROOT}/tests/py/schema_check.py" "${envschema}" "${BOX}/env-none.json")" "valid"
+  printf '{"interface":1,"kind":"claude","profile":"@a","cwd":"/x","exit":1,"duration_s":0,"result_text":"","cli_exit":1,"truncated":false,"attempts":[{"kind":"claude","profile":"@a","exit":1,"cli_exit":1,"duration_s":0,"reason":"felt tired"}],"failover":null}' > "${BOX}/env-bad.json"
+  expect_has "run schema: a reason outside the closed set does not validate" \
+    "$("${AK_PY}" "${ROOT}/tests/py/schema_check.py" "${envschema}" "${BOX}/env-bad.json")" "not in"
+
+  # The model policy on headless runs.
+  local policy="${BOX}/models.toml"
+  printf '[claude]\ndefault = "sonnet"\ndeny = ["haiku"]\n[claude.classes]\nreasoning = "opus"\n' > "${policy}"
+  failover_prime 10 50
+  : > "${BOX}/log"
+  ak_split "${base[@]}" AGENTKIT_MODELS="${policy}" -- run claude --pick --class reasoning --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run models: --class puts the class's model first in the CLI's argv" "${status}:$(logged_argv | cut -d'|' -f1-2)" "0:--model|opus"
+  ak_split "${base[@]}" AGENTKIT_MODELS="${policy}" -- run claude @a --cwd "${repo}" --output-format json -- "do it"
+  expect_eq "run models: with no class the policy default is passed" "$(logged_argv | cut -d'|' -f1-2)" "--model|sonnet"
+  : > "${BOX}/log"
+  ak_split "${base[@]}" AGENTKIT_MODELS="${policy}" -- run claude --pick --model haiku --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run models: a denied model is exit 2 before any attempt; the CLI never starts" \
+    "${status}:$(json_get "${BOX}/out" '[d["exit"], "attempts" in d]'):$(grep -c '^CLI=' "${BOX}/log")" "2:[2, false]:0"
+  ak_split "${base[@]}" AGENTKIT_MODELS="${policy}" -- run grok --model grok-4.6 -- "do it"; status=$?
+  expect_eq "run models: headless, a model for a CLI whose model flag ak does not know is a usage error" "${status}" 2
+  ak_split "${base[@]}" -- run claude @a --cwd "${repo}" --output-format json -- "do it"
+  expect_lacks "run models: without a policy file no model is added" "$(logged_argv)" "--model"
+  ak_split "${base[@]}" -- run claude @a --class thinking -- "do it"; status=$?
+  expect_eq "run models: an unknown class is a usage error" "${status}" 2
+
+  # The declared pool.
+  failover_prime 10 50
+  ak_split "${base[@]}" -- run claude --pick --only @b --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run pool: --only keeps the run inside the pool (@b, not the roomier @a)" "${status}:$(json_get "${BOX}/out" 'd["profile"]')" "0:@b"
+  ak_split "${base[@]}" AGENTKIT_POOL=@b -- run claude --pick --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run pool: AGENTKIT_POOL does the same" "${status}:$(json_get "${BOX}/out" 'd["profile"]')" "0:@b"
+  failover_prime 10 50; failover_routes 10 100
+  ak_split "${base[@]}" FAKE_FAIL_FOR=/claude/b -- run claude --pick --only @b --failover 2 --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run pool: failover never leaves the pool, even for a roomier account" \
+    "${status}:$(failover_attempts):$(json_get "${BOX}/out" '[d["failover"]]')" '1:[["@b", 1, "account spent"]]:["no account left"]'
+  ak_split "${base[@]}" -- run claude --pick --only @nobody --cwd "${repo}" --output-format json -- "do it"; status=$?
+  expect_eq "run pool: an empty pool is exit 3 before any attempt" "${status}:$(json_get "${BOX}/out" 'd["attempts"]')" "3:[]"
+  expect_has "run pool: ... naming the pool" "$(json_get "${BOX}/out" 'd["error"]')" "The pool is @nobody."
+
   # Usage errors.
-  for out in "claude --exclude @a" "claude --pick --exclude a" "claude --pick --exclude @bad/name" "claude @a --pick" "claude --failover 1" "claude --fallback codex" "claude --owner test:lead" \
+  for out in "claude --only @a" "claude --pick --only @bad/name" "claude --exclude @a" "claude --pick --exclude a" "claude --pick --exclude @bad/name" "claude @a --pick" "claude --failover 1" "claude --fallback codex" "claude --owner test:lead" \
       "claude --pick --failover 4" "claude --pick --failover x" "claude --pick --fallback nope" "claude --pick --owner bad^owner"; do
     # shellcheck disable=SC2086  # the words of one command line
     ak_split "${base[@]}" -- run ${out} --cwd "${repo}" --output-format json -- "do it"; status=$?

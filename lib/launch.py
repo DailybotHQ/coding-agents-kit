@@ -1,4 +1,4 @@
-"""`ak <kind> [@profile] [--ask | --auto] [--trust-cwd] [--model NAME] [-c | -r [id] | -l] [--] [cli args…]`.
+"""`ak <kind> [@profile] [--ask | --auto] [--trust-cwd] [--model NAME | --class C] [-c | -r [id] | -l] [--] [cli args…]`.
 
 The kit reads only the head of the arguments; everything after the first
 token it does not own (or after `--`) reaches the CLI untouched:
@@ -54,6 +54,7 @@ class Head(object):
         self.ask = False
         self.trust_cwd = False
         self.model = None       # --model NAME, mapped per CLI at launch
+        self.klass = None       # --class reasoning|execution: the model the policy names for it (lib/models.py)
         self.session = None      # continue | resume | pick | list
         self.session_id = None
         self.passthrough = False
@@ -86,6 +87,17 @@ def parse_head(cli, args, env):
             if allowed is not None and nxt not in allowed:
                 raise AkError("--model '%s' is not one of %s" % (nxt, ",".join(allowed)), EXIT_USAGE)
             head.model = nxt
+            seen_non_auto = True
+            i += 2
+            continue
+        if tok == "--class":
+            nxt = args[i + 1] if i + 1 < n else ""
+            if not nxt or nxt.startswith("-"):
+                raise AkError("--class needs a value: reasoning or execution. See: ak --help", EXIT_USAGE)
+            if head.klass is not None:
+                raise AkError("--class is given twice; pass it once. See: ak --help", EXIT_USAGE)
+            import models
+            head.klass = models.check_class(nxt)
             seen_non_auto = True
             i += 2
             continue
@@ -504,6 +516,12 @@ def launch(model, kind_name, args, base_env):
         # Before the user's own arguments, like `ak codex -- --no-daemon`
         # without the `--`.
         argv = argv[:len(argv) - len(head.rest)] + daemon_off + head.rest
+    if not standalone:
+        # The model policy (lib/models.py): --model, else --class, else the
+        # policy's default; deny and floor refuse. Without a policy file this
+        # is head.model unchanged.
+        import models
+        head.model = models.resolve(model, kind_name, base_env, head.model, head.klass)
     if head.model is not None:
         # Provider-neutral --model: the CLI's own flag (providers.toml
         # `model_flag`, default --model) placed before the user's own

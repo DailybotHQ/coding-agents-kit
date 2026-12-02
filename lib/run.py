@@ -53,8 +53,8 @@ CAPTURE_CAP = 8 * 1024 * 1024   # bytes of CLI stdout kept for extraction
 KILL_GRACE = 3.0                # seconds between SIGTERM and SIGKILL
 
 USAGE = ('usage: ak run <kind> [@profile] [--cwd DIR] [--timeout SECONDS] '
-         '[--output-format text|json] [--ask | --auto] [--trust-cwd] -- "<prompt>"\n'
-         '       ak run <kind> --pick [--failover N] [--fallback KIND,KIND] [--owner ADDR] [--exclude @profile]... '
+         '[--output-format text|json] [--ask | --auto] [--trust-cwd] [--model NAME | --class C] -- "<prompt>"\n'
+         '       ak run <kind> --pick [--failover N] [--fallback KIND,KIND] [--owner ADDR] [--exclude @profile]... [--only @a,@b] '
          '[the same options] -- "<prompt>"')
 MAX_FAILOVER = 3
 
@@ -75,6 +75,12 @@ class Options(object):
         self.fallback = []      # --fallback K,K: further kinds, in priority order
         self.owner = None       # --owner ADDR: hold a lease on the account while an attempt runs
         self.exclude = []       # --exclude @profile: an account the choice leaves out (repeatable)
+        self.only = None        # --only @a,@b: the pool the choice keeps to (else AGENTKIT_POOL)
+        self.model = None       # --model NAME (headless: only for a CLI with a declared model_flag)
+        self.klass = None       # --class reasoning|execution: the model policy's model for it (lib/models.py)
+        self.models = {}        # kind -> the model each attempt of that kind passes (None: the CLI's default)
+        self.run_id = None      # the fan-out run this is a lane of (AGENTKIT_FANOUT_RUN), for ak ps --all
+        self.record = None      # this process's session record, removed when the run ends
 
 
 def parse(args, env):
@@ -102,7 +108,8 @@ def parse(args, env):
             opts.trust_cwd = True
         elif tok == "--pick":
             opts.pick = True
-        elif tok in ("--cwd", "--timeout", "--output-format", "--failover", "--fallback", "--owner", "--exclude"):
+        elif tok in ("--cwd", "--timeout", "--output-format", "--failover", "--fallback", "--owner", "--exclude", "--only",
+                     "--model", "--class"):
             if i + 1 >= n:
                 raise AkError("%s needs a value. %s" % (tok, USAGE), EXIT_USAGE)
             value = args[i + 1]
@@ -119,6 +126,22 @@ def parse(args, env):
                 opts.fallback = [k for k in value.split(",") if k]
                 if not opts.fallback:
                     raise AkError("--fallback takes kinds separated by commas, e.g. --fallback codex,grok", EXIT_USAGE)
+                given.append(tok)
+            elif tok in ("--model", "--class"):
+                if not value or value.startswith("-"):
+                    raise AkError("%s needs a value. %s" % (tok, USAGE), EXIT_USAGE)
+                if tok == "--model":
+                    opts.model = value
+                else:
+                    import models
+                    opts.klass = models.check_class(value)
+            elif tok == "--only":
+                import pick
+                try:
+                    pool = pick.parse_pool(value, "--only")
+                except AkError as exc:
+                    raise AkError(str(exc), EXIT_USAGE)
+                opts.only = pool if opts.only is None else opts.only + [p for p in pool if p not in opts.only]
                 given.append(tok)
             elif tok == "--exclude":
                 if not value.startswith("@"):
@@ -521,8 +544,16 @@ def _attempt(model, opts, env, cwd, kind_name, profile_token, seen):
         trust.mark(prep, cwd)
     launch.finish_env(model, prep)
     argv = build_argv(prep, opts, cwd)
+    chosen = opts.models.get(kind_name)
+    if chosen is not None:
+        # The model flag goes first, as a global option of the CLI (claude --model, codex -m);
+        # models.resolve only lets a headless model through for a CLI that declares its flag.
+        argv = [argv[0], prep.kind.cli["model_flag"], chosen] + argv[1:]
     if prep.kind.data.get("pre"):
         launch.run_pre(prep)
+    import sessions
+    path = sessions.record_run(env, prep.kind, prep.profile, prep.auto, cwd, opts.run_id, opts.owner)
+    opts.record = path or opts.record
     code, cli_exit, stdout_text, overflow = execute(prep, argv, opts, cwd)
     result_text, reported_error = "", False
     if fmt == "json":
@@ -611,7 +642,7 @@ def _spent(model, env, kind_name, profile):
         return False
 
 
-def _next_account(model, env, order, excluded, owner):
+def _next_account(model, env, order, excluded, owner, only=None):
     """(kind, candidate, soonest reset) of the next account to try: ak pick's
     own choice for the first kind of `order` that still has one."""
     import pick
@@ -622,6 +653,8 @@ def _next_account(model, env, order, excluded, owner):
             args += ["--exclude", label]
         if owner:
             args += ["--owner", owner]
+        if only:
+            args += ["--only", ",".join(only)]
         selected = pick.select(model, pick.parse_args(args), env, time.time())
         if selected is None:
             continue
@@ -646,6 +679,14 @@ def _hold(model, env, kind_name, profile, opts):
     return account
 
 
+def resolve_models(model, opts, env, order):
+    """The model each kind of the run passes, decided before any attempt:
+    a policy refusal is a usage error (exit 2) before anything starts."""
+    import models
+    for name in order:
+        opts.models[name] = models.resolve(model, name, env, opts.model, opts.klass, headless=True)
+
+
 def _run_picked(model, opts, env, cwd):
     """The --pick path: returns the final attempt as a dict, with `attempts`
     and `failover`. Never raises for an attempt that failed to start."""
@@ -657,6 +698,7 @@ def _run_picked(model, opts, env, cwd):
             raise AkError("unknown kind '%s' in --fallback. Kinds: %s" % (name, " ".join(model.kind_names())), EXIT_USAGE)
         if name not in order:
             order.append(name)
+    resolve_models(model, opts, env, order)
     excluded = dict((name, list(opts.exclude)) for name in order)
     attempts, final, stopped, left = [], None, None, opts.failover
     cancelled = []
@@ -668,11 +710,15 @@ def _run_picked(model, opts, env, cwd):
             pass
     try:
         while True:
-            kind_name, cand, soonest = _next_account(model, env, order, excluded, opts.owner)
+            kind_name, cand, soonest = _next_account(model, env, order, excluded, opts.owner, opts.only)
             if cand is None:
                 stopped = STOP_NONE_LEFT
                 if final is None:
                     hint = (" Soonest reset: %s." % usage._relative(soonest, time.time())) if soonest else ""
+                    import pick
+                    pool = pick.pool_of({"only": opts.only}, env)
+                    if pool is not None:
+                        hint += " The pool is %s." % ",".join(pool)
                     final = {"kind": opts.kind, "profile": "@default", "code": EXIT_NOT_READY, "cli_exit": None,
                              "result_text": "", "truncated": False, "tokens": None, "duration": 0.0,
                              "error": "no %s account has room.%s" % (" or ".join(order), hint)}
@@ -681,6 +727,7 @@ def _run_picked(model, opts, env, cwd):
             before = workspace(cwd, env) if left > 0 else None
             seen = {"profile": cand["profile"]}
             held = None
+            released = None
             result = {"error": None}
             try:
                 if opts.owner:
@@ -693,11 +740,15 @@ def _run_picked(model, opts, env, cwd):
                 result.update(code=exc.code, cli_exit=None, result_text="", truncated=False, tokens=None, error=str(exc))
             finally:
                 if held is not None:
-                    lease.release(env, held, opts.owner, time.time())
+                    released = lease.release(env, held, opts.owner, time.time())
             result.update(kind=kind_name, profile=seen["profile"], duration=time.time() - began)
             final = result
             entry = {"kind": kind_name, "profile": seen["profile"], "exit": result["code"], "cli_exit": result["cli_exit"],
                      "duration_s": round(result["duration"], 3), "reason": None}
+            if opts.owner:
+                # The lease this attempt held: taken before the CLI started, released when it ended.
+                # null when it could not be taken (another owner holds an exclusive account).
+                entry["lease"] = {"owner": opts.owner, "released": bool(released)} if held is not None else None
             attempts.append(entry)
             if cancelled or opts.failover == 0:
                 break
@@ -726,6 +777,18 @@ def _run_picked(model, opts, env, cwd):
 
 
 def main(model, args, env):
+    import sessions
+    env = dict(env)
+    run_id = env.pop(sessions.FANOUT_RUN_VAR, None)    # bookkeeping for ak ps; never reaches the CLI
+    holder = {}
+    try:
+        return _main(model, args, env, run_id, holder)
+    finally:
+        if holder.get("opts") is not None:
+            sessions.forget(holder["opts"].record)
+
+
+def _main(model, args, env, run_id, holder):
     start = time.time()
     fmt = _early_format(args)
     opts = None
@@ -734,6 +797,8 @@ def main(model, args, env):
     cwd = None
     try:
         opts = parse(args, env)
+        opts.run_id = run_id
+        holder["opts"] = opts
         fmt = opts.fmt
         opts.kind = model.canonical(opts.kind)
         if opts.kind not in model.kinds:
@@ -756,6 +821,7 @@ def main(model, args, env):
             doc["failover"] = final["failover"]
             sys.stdout.write(json.dumps(doc) + "\n")
             return final["code"]
+        resolve_models(model, opts, env, [opts.kind])
         code, cli_exit, result_text, truncated, tokens = _attempt(model, opts, env, cwd, opts.kind,
                                                                   opts.profile_token, seen)
         if fmt == "json":

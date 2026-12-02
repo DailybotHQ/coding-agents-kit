@@ -33,9 +33,20 @@ Put these in `~/.config/agentkit/env` (mode 600). A named profile reads
 
 | Provider | Key | Optional settings (defaults) |
 |---|---|---|
-| Z.AI GLM (`*-glm`) | `ZAI_CODING_API_KEY` | `ZAI_DEFAULT_SONNET_MODEL` (`glm-5.3`), `ZAI_DEFAULT_OPUS_MODEL` (`glm-5.3`), `ZAI_DEFAULT_HAIKU_MODEL` (`glm-5.3-flash`), `ZAI_ANTHROPIC_BASE_URL`, `ZAI_CODING_BASE_URL`, `ZAI_CODEX_BASE_URL`, `ZAI_CODEX_DEFAULT_MODEL`, `ZAI_OPENCODE_DEFAULT_MODEL`, `ZAI_PI_DEFAULT_MODEL`, `ZAI_CODING_API_TIMEOUT_MS`, `ZAI_CODING_AUTO_COMPACT_WINDOW` |
+| Z.AI GLM (`*-glm`) | `ZAI_CODING_API_KEY` | `ZAI_DEFAULT_SONNET_MODEL` (`glm-5.4`), `ZAI_DEFAULT_OPUS_MODEL` (`glm-5.4`), `ZAI_DEFAULT_HAIKU_MODEL` (`glm-5.3-flash`), `ZAI_ANTHROPIC_BASE_URL`, `ZAI_CODING_BASE_URL`, `ZAI_CODEX_BASE_URL`, `ZAI_CODEX_DEFAULT_MODEL`, `ZAI_OPENCODE_DEFAULT_MODEL`, `ZAI_PI_DEFAULT_MODEL`, `ZAI_CODING_API_TIMEOUT_MS`, `ZAI_CODING_AUTO_COMPACT_WINDOW` |
 | Azure OpenAI / Foundry (`*-azure`) | `AZURE_OPENAI_API_KEY` | **required:** `AZURE_OPENAI_RESOURCE` or `AZURE_OPENAI_BASE_URL`, and `AZURE_OPENAI_MODEL_DAILY` (your deployment name — there is no default to guess); optional `AZURE_OPENAI_MODEL_REASONING`, `AZURE_OPENAI_DEFAULT_MODEL` |
 | xAI (`*-xai`, `grok`) | `XAI_API_KEY` | `XAI_BASE_URL` (`https://api.x.ai/v1`), `XAI_MODEL_DAILY` (`grok-4.3`), `XAI_MODEL_REASONING` (`grok-4.6`), `XAI_DEFAULT_MODEL` |
+
+**Z.AI models.** The defaults are Z.AI's latest on the GLM Coding Plan:
+GLM-5.4 (the flagship) for the opus and sonnet slots and GLM-5.3-Flash (the
+fast model, natively multimodal: text, image, video and file in, text out)
+for haiku. The same three values feed every `*-glm` kind, so they are the bare
+ids every tool accepts. For a 1M-token context in Claude Code only, Z.AI
+documents a `[1m]` suffix and a larger compaction window; with `ak` that is
+`ZAI_DEFAULT_OPUS_MODEL=glm-5.4[1m]` (and the sonnet one) plus
+`ZAI_CODING_AUTO_COMPACT_WINDOW=1000000` — set the suffix only when you use
+`claude-glm` alone, since the other tools take the bare id. GLM-5.3-FlashX is
+not on the Coding Plan yet.
 
 | Gemini API (`antigravity`) | `GEMINI_API_KEY` | `GOOGLE_GEMINI_BASE_URL` |
 

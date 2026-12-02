@@ -1,7 +1,7 @@
 ---
 name: agentkit
 description: Launch, install and configure terminal coding agents (Claude Code, Codex, Cursor, OpenCode, Pi, Cline, Grok) through coding-agents-kit's `ak` command — accounts per CLI (profiles), provider routes (GLM, Azure, xAI), headless runs with a JSON result (`ak run`), the environment of a profile for other launchers (`ak env`), quota per account and the account with room (`ak usage`, `ak pick`), and a doctor. Use when the user mentions ak, agentkit or coding-agents-kit, asks to start or set up another coding-agent CLI or account, asks which account has room, or asks to run a prompt through another agent non-interactively.
-version: "1.5.2"
+version: "1.6.0"
 documentation_url: https://github.com/DailybotHQ/coding-agents-kit
 metadata: {"requires":{"anyBins":["ak","agentkit"]},"interface":1}
 ---
@@ -38,11 +38,11 @@ If `ak` is missing, tell the user and offer the install — it writes into
 their home directory, so do it only after they agree:
 
 ```bash
-git clone --branch v1.5.2 https://github.com/DailybotHQ/coding-agents-kit && ./coding-agents-kit/install.sh
+git clone --branch v1.6.0 https://github.com/DailybotHQ/coding-agents-kit && ./coding-agents-kit/install.sh
 ```
 
 (This skill itself installs with
-`npx --yes skills add DailybotHQ/coding-agents-kit@v1.5.2 --skill agentkit`.)
+`npx --yes skills add DailybotHQ/coding-agents-kit@v1.6.0 --skill agentkit`.)
 `ak --skill` prints the copy of this file that matches the installed kit.
 
 ## Kinds
@@ -71,10 +71,10 @@ ak claude-glm @work         # Claude Code routed to Z.AI with ZAI_CODING_API_KEY
 ak claude -- @src/app.ts    # after --, everything goes to the CLI untouched
 ```
 
-Grammar: `ak <kind> [@profile] [--ask | --auto] [--trust-cwd] [-c | --continue | -r [id] | --resume [id] | -l] [--] [cli args…]`.
+Grammar: `ak <kind> [@profile] [--ask | --auto] [--trust-cwd] [--model NAME | --class C] [-c | --continue | -r [id] | --resume [id] | -l] [--] [cli args…]`.
 Only a first `@name` is a profile; `@default` is the CLI's own home.
 Inside a Herdr pane, a launch makes Herdr restore it as `ak <kind> @<profile> --resume <id>` after a restart (`AGENTKIT_HERDR_RESUME=0` turns it off). In any terminal, `ak last` relaunches the last `ak <kind> @<profile>` of this directory with `-c` (`ak last -r`: picker; `ak last ls`: the record).
-`ak ps [--json]` lists the sessions `ak` launched that are still running (kind, profile, posture, Herdr pane, and the account's capacity from the usage cache with its age; schema `sessions-v1`). It queries no vendor. An agent started without `ak` has no row: read a missing row as unknown.
+`ak ps [--json]` lists the sessions `ak` launched that are still running (kind, profile, posture, Herdr pane, and the account's capacity from the usage cache with its age; schema `sessions-v1`). It queries no vendor. `--all` also lists headless `ak run` processes (`ak fanout` lanes included). An agent started without `ak` has no row: read a missing row as unknown.
 
 ## Headless runs that choose their account
 
@@ -87,6 +87,8 @@ KIND,KIND` adds kinds, `--owner ADDR` leases the account meanwhile. With
 Several tasks at once, each in its own git worktree: `ak fanout run --tasks
 tasks.json --kind <kind> --json` — the `agentkit-orchestrate` skill
 (`ak --skill orchestrate`) teaches it.
+
+**Models.** When the developer keeps a model policy (`~/.config/agentkit/models.toml`), pass the task's class — `--class reasoning` (planning, design, hard debugging) or `--class execution` (carrying out a decided plan) — to `ak <kind>`, `ak run`, `ak pick` or `ak fanout`, and never a raw model name: the policy maps the class to a model per kind and refuses the models the developer denied (exit 2; do not retry with another model). Docs: [docs/models.md](https://github.com/DailybotHQ/coding-agents-kit/blob/main/docs/models.md).
 
 ## Accounts (profiles)
 

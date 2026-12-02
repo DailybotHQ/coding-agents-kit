@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/DailybotHQ/coding-agents-kit/blob/v1.5.2/docs/schema/pick-v2.json",
+  "$id": "https://github.com/DailybotHQ/coding-agents-kit/blob/v1.6.0/docs/schema/pick-v2.json",
   "title": "ak pick --kinds --json (pick-v2)",
-  "description": "The cross-kind priority pick for daemons (herdr-peers autopilot --loop and its agents): the FIRST kind of --kinds with a qualifying account, chosen by the same rows, cache and policy as pick-v1 (docs/usage.md#choosing-an-account). Read-only: no login is refreshed, no reset is spent. `launch.argv` is the exact interactive argv to start that agent, so a caller never learns any CLI's own flags; `model` is what the caller asked for that kind (resolution happens at launch). Never contains a secret value or an account identity. Consumers check `schema` and `interface` before reading anything else; additional top-level keys may appear in later minor versions.",
+  "description": "The cross-kind priority pick for daemons (herdr-peers autopilot --loop and its agents): the FIRST kind of --kinds with a qualifying account, chosen by the same rows, cache and policy as pick-v1 (docs/usage.md#choosing-an-account). Read-only: no login is refreshed, no reset is spent. `launch.argv` is the exact interactive argv to start that agent, so a caller never learns any CLI's own flags; `model` is what the caller asked for that kind (resolution happens at launch). Never contains a secret value or an account identity. Consumers check `schema` and `interface` before reading anything else; additional top-level keys may appear in later minor versions. Identifiers are profile names (@default, @name), never an e-mail, an account id or a token.",
   "type": "object",
   "required": ["schema", "interface", "generated_at", "kinds", "qualifies", "priority_index", "kind", "cli", "profile", "model", "headroom_pct", "binding_window", "resets_at", "reason", "launch", "lease", "soonest_reset"],
   "properties": {
@@ -15,6 +15,7 @@
     "kind": { "type": ["string", "null"], "description": "The winning kind as given in --kinds." },
     "cli": { "type": ["string", "null"] },
     "profile": { "type": ["string", "null"], "pattern": "^@[a-z0-9._-]{1,32}$", "description": "Null only on the no-qualifier form." },
+    "class": { "type": ["string", "null"], "enum": ["reasoning", "execution", null], "description": "--class-for for the winning kind, else --class, else null. The launch argv carries --class (not a model) unless a model was asked for, so the developer's model policy decides at launch." },
     "model": { "type": ["string", "null"], "description": "--model-for for the winning kind, else --model, else null; resolved at launch, not here. A dash-leading value is refused at parse time." },
     "headroom_pct": { "type": ["number", "null"] },
     "binding_window": { "type": ["string", "null"] },

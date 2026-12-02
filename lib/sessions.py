@@ -26,6 +26,7 @@ process ends the record instead of reviving it. Where the start time cannot
 be read the record lives on the id alone and says so (`verified` False).
 """
 
+import hashlib
 import os
 import re
 import socket
@@ -39,6 +40,10 @@ RECORD_SCHEMA = "session-record-v1"
 DIRECTORY = "sessions"
 PANE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$")
 POSTURES = ("ask", "auto")
+MODES = ("interactive", "run")
+RUN_ID = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$")
+OWNER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:._@/-]{0,79}$")
+FANOUT_RUN_VAR = "AGENTKIT_FANOUT_RUN"      # set by ak fanout for its lanes; ak run takes it out before the CLI
 PS_TIMEOUT = 2.0
 
 
@@ -120,22 +125,59 @@ def pane_of(env):
     return pane if env.get("HERDR_ENV") == "1" and PANE.match(pane) else None
 
 
+def server_of(env):
+    """An opaque id of the Herdr server this launch runs under: two servers on
+    one host can give out the same pane ids. Derived from the socket path,
+    which itself is never recorded or shown."""
+    sock = env.get("HERDR_SOCKET_PATH") or ""
+    if env.get("HERDR_ENV") != "1" or not sock:
+        return None
+    return "herdr-" + hashlib.sha256(os.path.realpath(sock).encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def _doc(env, kind, profile_name, auto, now, pid, start, cwd=None, mode="interactive", run_id=None, owner=None):
+    doc = {"schema": RECORD_SCHEMA, "host": host(), "pid": pid, "proc_start": start(pid), "kind": kind.name,
+           "cli": kind.cli_name, "provider": kind.provider_name or None, "profile": profiles.label(profile_name),
+           "cwd": os.path.realpath(cwd or os.getcwd()), "started_at": int(now), "posture": "auto" if auto else "ask",
+           "herdr_pane": pane_of(env), "herdr_server": server_of(env), "mode": mode}
+    if mode == "run":
+        doc["run_id"] = run_id if isinstance(run_id, str) and RUN_ID.match(run_id) else None
+        doc["owner"] = owner if isinstance(owner, str) and OWNER.match(owner) else None
+    return doc
+
+
 def record(env, kind, profile_name, auto, now=None, pid=None, start=proc_start):
     """Leave this launch's record. Returns its path, or None when it could
     not be written. Never raises: a launch does not depend on it."""
     try:
         pid = os.getpid() if pid is None else pid
         now = time.time() if now is None else now
-        doc = {"schema": RECORD_SCHEMA, "host": host(), "pid": pid, "proc_start": start(pid), "kind": kind.name,
-               "cli": kind.cli_name, "provider": kind.provider_name or None, "profile": profiles.label(profile_name),
-               "cwd": os.path.realpath(os.getcwd()), "started_at": int(now), "posture": "auto" if auto else "ask",
-               "herdr_pane": pane_of(env)}
         path = os.path.join(directory(env), "%d-%d.json" % (pid, int(now * 1000)))
-        state.write_json(path, doc)
+        state.write_json(path, _doc(env, kind, profile_name, auto, now, pid, start))
         sweep(env)
         return path
     except Exception:       # best effort by contract: nothing here may stop or change a launch
         return None
+
+
+def record_run(env, kind, profile_name, auto, cwd, run_id=None, owner=None, now=None, pid=None, start=proc_start):
+    """Leave (or replace) the record of a headless `ak run` attempt: one file
+    per run process, rewritten when the run moves to another account. The
+    caller removes it with forget() when the run ends. Never raises."""
+    try:
+        pid = os.getpid() if pid is None else pid
+        now = time.time() if now is None else now
+        path = os.path.join(directory(env), "run-%d.json" % pid)
+        state.write_json(path, _doc(env, kind, profile_name, auto, now, pid, start, cwd, "run", run_id, owner))
+        return path
+    except Exception:       # best effort: a run never depends on it
+        return None
+
+
+def forget(path):
+    """Remove a record this process wrote (best effort)."""
+    if path:
+        _remove(path)
 
 
 # ------------------------------------------------------------------- read
@@ -160,6 +202,15 @@ def valid(doc):
     if doc.get("proc_start") is not None and not _text(doc["proc_start"], 128):
         return False
     if doc.get("provider") is not None and not _text(doc["provider"], 128):
+        return False
+    if doc.get("mode", "interactive") not in MODES:
+        return False
+    if doc.get("herdr_server") is not None and not (isinstance(doc["herdr_server"], str)
+                                                   and re.match(r"^herdr-[0-9a-f]{12}$", doc["herdr_server"])):
+        return False
+    if doc.get("run_id") is not None and not (isinstance(doc["run_id"], str) and RUN_ID.match(doc["run_id"])):
+        return False
+    if doc.get("owner") is not None and not (isinstance(doc["owner"], str) and OWNER.match(doc["owner"])):
         return False
     return doc.get("herdr_pane") is None or (isinstance(doc["herdr_pane"], str) and bool(PANE.match(doc["herdr_pane"])))
 
@@ -233,18 +284,19 @@ def _remove(path):
 SCHEMA = "sessions-v1"
 CAPACITY_MAX_AGE = state.MAX_MAX_AGE     # the oldest cached reading any command accepts (one day)
 
-USAGE = """usage: ak ps [--json]
+USAGE = """usage: ak ps [--all] [--json]
 The agent sessions ak launched that are still running, oldest first: kind,
 profile, posture (ask or auto), the Herdr pane and the account's capacity.
 Read-only: capacity comes from the kit's usage cache alone (its age is
 shown), no vendor is queried and no login is touched. A session started
-without ak has no row; headless `ak run` processes are not listed.
+without ak has no row.
+  --all    also the headless `ak run` processes (fan-out lanes included)
   --json   exactly one JSON object, schema sessions-v1
 Exit: 0 (also with no session) · 2 usage
 """
 
 
-def live_sessions(env, alive=_alive, start=proc_start):
+def live_sessions(env, alive=_alive, start=proc_start, runs=False):
     """[(record, verified)] of the sessions still running, oldest first; the
     files of ended records are removed. Of several live records naming one
     Herdr pane only the newest is kept (the others stay on disk: their
@@ -257,17 +309,27 @@ def live_sessions(env, alive=_alive, start=proc_start):
         if doc["host"] != here:     # another host's or container's process ids: not ours to judge or remove
             continue
         live, verified = liveness(doc, alive, start)
+        if live and doc.get("mode", "interactive") == "run" and not runs:
+            continue                # a live headless run: listed with --all only
         if not live:
             _remove(path)
             continue
         kept.append((doc, verified))
     newest = {}
     for doc, _v in kept:
-        pane = doc["herdr_pane"]
+        pane = _pane_key(doc)
         if pane is not None and (pane not in newest or _order(doc) > _order(newest[pane])):
             newest[pane] = doc
-    kept = [(doc, v) for doc, v in kept if doc["herdr_pane"] is None or newest[doc["herdr_pane"]] is doc]
+    kept = [(doc, v) for doc, v in kept if _pane_key(doc) is None or newest[_pane_key(doc)] is doc]
     return sorted(kept, key=lambda item: _order(item[0]))
+
+
+def _pane_key(doc):
+    """The pane an interactive session occupies, per Herdr server; None for a
+    headless run or outside Herdr."""
+    if doc.get("mode", "interactive") != "interactive" or doc["herdr_pane"] is None:
+        return None
+    return (doc.get("herdr_server"), doc["herdr_pane"])
 
 
 def _order(doc):
@@ -295,16 +357,46 @@ def capacity_of(model, env, doc, now):
     return {"verdict": read["verdict"], "headroom_pct": read["headroom_pct"], "resets_at": read["resets_at"], "age_s": age}
 
 
-def document(model, env, now, alive=_alive, start=proc_start):
+def leases_of(doc, records):
+    """The active leases on a session's account: [{owner, purpose}]."""
+    account = state.account_cli(doc["cli"], doc["provider"])
+    return [{"owner": r["owner"], "purpose": r.get("purpose")} for r in records
+            if r["cli"] == account and r["profile"] == doc["profile"]]
+
+
+def effective_thresholds(env):
+    """{low, critical} as ak capacity applies them, or None when the
+    settings are invalid (ak capacity refuses them; ak ps never guesses)."""
+    import pick
+    try:
+        low, critical = pick.thresholds(env)
+    except Exception:
+        return None
+    return {"low": low, "critical": critical}
+
+
+def document(model, env, now, alive=_alive, start=proc_start, runs=False):
     import common
+    import lease
     import usage
+    try:
+        records = lease.active(env, now)
+    except Exception:       # an unreadable lease store hides the leases, never the sessions
+        records = []
     rows = []
-    for doc, verified in live_sessions(env, alive, start):
-        rows.append({"pid": doc["pid"], "pid_verified": verified, "mode": "interactive", "kind": doc["kind"],
-                     "cli": doc["cli"], "provider": doc["provider"], "profile": doc["profile"], "cwd": doc["cwd"],
-                     "started_at": usage.iso_utc(doc["started_at"]), "posture": doc["posture"],
-                     "herdr_pane": doc["herdr_pane"], "capacity": capacity_of(model, env, doc, now)})
-    return {"schema": SCHEMA, "interface": common.INTERFACE, "generated_at": usage.iso_utc(now), "sessions": rows}
+    for doc, verified in live_sessions(env, alive, start, runs):
+        mode = doc.get("mode", "interactive")
+        row = {"pid": doc["pid"], "pid_verified": verified, "mode": mode, "kind": doc["kind"],
+               "cli": doc["cli"], "provider": doc["provider"], "profile": doc["profile"], "cwd": doc["cwd"],
+               "started_at": usage.iso_utc(doc["started_at"]), "posture": doc["posture"],
+               "herdr_pane": doc["herdr_pane"], "herdr_server": doc.get("herdr_server"),
+               "capacity": capacity_of(model, env, doc, now), "leases": leases_of(doc, records)}
+        if mode == "run":
+            row["run_id"] = doc.get("run_id")
+            row["owner"] = doc.get("owner")
+        rows.append(row)
+    return {"schema": SCHEMA, "interface": common.INTERFACE, "generated_at": usage.iso_utc(now),
+            "thresholds": effective_thresholds(env), "sessions": rows}
 
 
 def _span(seconds):
@@ -333,8 +425,9 @@ def render_table(doc, now, home=None):
         cwd = row["cwd"]
         if home and (cwd == home or cwd.startswith(home.rstrip(os.sep) + os.sep)):
             cwd = "~" + cwd[len(home.rstrip(os.sep)):]
+        where = row["herdr_pane"] or ("run " + (row.get("run_id") or "-") if row["mode"] == "run" else "-")
         lines.append((str(row["pid"]) + ("" if row["pid_verified"] else "?"), row["kind"], row["profile"], row["posture"],
-                      row["herdr_pane"] or "-", room, _span(now - usage.epoch_of(row["started_at"])), cwd))
+                      where, room, _span(now - usage.epoch_of(row["started_at"])), cwd))
     widths = [max(len(line[i]) for line in lines) for i in range(len(lines[0]) - 1)]
     out = ["  ".join([cell.ljust(width) for cell, width in zip(line, widths)] + [line[-1]]).rstrip() for line in lines]
     return "\n".join(out) + "\n"
@@ -346,17 +439,19 @@ def main(model, args, env, now=None, stdout=None):
     import usage
     from common import AkError, EXIT_USAGE
     stdout = stdout or sys.stdout
-    as_json = False
+    as_json = runs = False
     for arg in args:
         if arg in ("-h", "--help"):
             usage.emit(stdout, USAGE)
             return 0
         if arg == "--json":
             as_json = True
+        elif arg == "--all":
+            runs = True
         else:
             raise AkError("unknown argument '%s'. %s" % (arg, USAGE.splitlines()[0]), EXIT_USAGE)
     now = time.time() if now is None else now
-    doc = document(model, env, now)
+    doc = document(model, env, now, runs=runs)
     if as_json:
         usage.emit(stdout, json.dumps(doc, indent=2, sort_keys=True) + "\n")
     else:

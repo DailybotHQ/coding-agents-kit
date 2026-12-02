@@ -207,6 +207,7 @@ check("printable env of claude-glm has no secret", PLANTED not in json.dumps(pri
       skipped == ["ANTHROPIC_AUTH_TOKEN"], json.dumps(skipped))
 check("claude-glm defaults (Z.AI base URL, models)",
       printed.get("ANTHROPIC_BASE_URL") == "https://api.z.ai/api/anthropic" and
+      printed.get("ANTHROPIC_DEFAULT_OPUS_MODEL") == "glm-5.4" and printed.get("ANTHROPIC_DEFAULT_SONNET_MODEL") == "glm-5.4" and
       printed.get("ANTHROPIC_DEFAULT_HAIKU_MODEL") == "glm-5.3-flash" and
       "CLAUDE_CODE_AUTO_COMPACT_WINDOW" not in printed, json.dumps(printed))
 lctx = kinds.Context(glm, env_in, SCRATCH, allow_secret=True)
@@ -220,7 +221,7 @@ check("azure base URL derives from the resource",
       "https://res.services.ai.azure.com/openai/v1")
 pctx = kinds.Context(model.kind("pi-glm"), {}, SCRATCH)
 check("pi --models lists provider/model once each",
-      pctx.expand("{models}") == "zai-glm/glm-5.3,zai-glm/glm-5.3-flash", pctx.expand("{models}"))
+      pctx.expand("{models}") == "zai-glm/glm-5.4,zai-glm/glm-5.3-flash", pctx.expand("{models}"))
 
 # --- writers -----------------------------------------------------------------
 w = os.path.join(SCRATCH, "writers")
@@ -277,12 +278,12 @@ os.makedirs(os.path.dirname(pm))
 with open(pm, "w") as h:
     h.write('{"providers":{"mine":{"baseUrl":"http://x"}},"extra":1}\n')
 writers.write_pi(pm, "zai-glm", "https://api.z.ai/api/coding/paas/v4", "ZAI_CODING_API_KEY", 1000000, 131072, False,
-                 ["glm-5.3:sonnet", "glm-5.3:opus", "glm-5.3-flash:haiku"])
+                 ["glm-5.4:sonnet", "glm-5.4:opus", "glm-5.3-flash:haiku"])
 with open(pm) as h:
     d = json.load(h)
 p = d["providers"]["zai-glm"]
 check("pi writer stores \"$KEY\", keeps other providers", p["apiKey"] == "$ZAI_CODING_API_KEY" and "mine" in d["providers"] and d["extra"] == 1)
-check("pi writer de-duplicates model ids", [m["id"] for m in p["models"]] == ["glm-5.3", "glm-5.3-flash"])
+check("pi writer de-duplicates model ids", [m["id"] for m in p["models"]] == ["glm-5.4", "glm-5.3-flash"])
 check("pi writer refuses invalid JSON",
       raises(lambda: writers.write_pi(broken, "x", "u", "K", 1, 1, False, ["m"]), writers.WriterError))
 

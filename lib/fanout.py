@@ -42,6 +42,7 @@ import threading
 import time
 
 import common
+import profiles
 import state
 from common import (AkError, EXIT_AGENT_FAILED, EXIT_CANCELLED, EXIT_INTERNAL, EXIT_NOT_READY, EXIT_OK,
                     EXIT_USAGE)
@@ -61,11 +62,27 @@ GIT_TIMEOUT = 120
 # and no such word may appear in the kit's code (tests/scopes/permissions.sh).
 GIT_DISCARD = "-f"
 LEASE_WAIT = 10.0       # seconds a lane's start waits for its lease to show before the next lane starts
-TASK_KEYS = ("id", "prompt", "kind")
+TASK_KEYS = ("id", "prompt", "kind", "timeout", "exclude", "class")
+PREFIX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$")
+LABEL_MAX = 80
+MAX_TASK_TIMEOUT = 86400
+
+
+def valid_prefix(text):
+    """A branch prefix git accepts as leading ref components: letters,
+    digits, '.', '_', '-', separated by '/'; no '..', no '.lock' component."""
+    return (isinstance(text, str) and 0 < len(text) <= 100 and bool(PREFIX.match(text)) and ".." not in text
+            and not any(part.endswith(".lock") or part.endswith(".") for part in text.split("/")))
+
+
+def branch_name(run_id, tid, prefix=None):
+    """The branch of a lane: <prefix>/<id>, or ak/<run-id>/<id> by default."""
+    return "%s/%s" % (prefix, tid) if prefix else "ak/%s/%s" % (run_id, tid)
 
 USAGE = """usage: ak fanout run --tasks FILE|- [--kind KIND] [--fallback KIND,KIND] [--base REF]
                      [--max-parallel N] [--failover N] [--timeout SECONDS] [--owner ADDR]
-                     [--worktrees DIR] [--ask] [--trust-cwd] [--json]
+                     [--worktrees DIR] [--only @a,@b] [--branch-prefix P] [--label TEXT]
+                     [--ask] [--trust-cwd] [--json]
        ak fanout ls
        ak fanout clean <run-id> [--discard]
 Runs each task of a list in its own git worktree, on its own new branch, on
@@ -80,6 +97,11 @@ an account ak pick chooses, in parallel; prints one result per lane.
   --timeout S       per attempt, in seconds
   --owner ADDR      the lease owner of every lane (default fanout:<run-id>)
   --worktrees DIR   where the lanes' worktrees go (default: the kit's state directory)
+  --only @a,@b      lanes use only these profiles (default: AGENTKIT_POOL when set)
+  --branch-prefix P lanes on P/<id> instead of ak/<run-id>/<id> (refused if one exists)
+  --label TEXT      a label echoed in the result and the record (e.g. the plan's id)
+  --class C         every lane's model is the model policy's model for C (reasoning, execution)
+A task may also carry "timeout" (seconds), "exclude" (["@profile", ...]) and "class".
   --ask             opt out of autonomy for every lane (also AGENTKIT_PERMISSIONS=ask)
   --json            exactly one JSON object, schema fanout-v1
 It never merges, pushes or rebases: run your gate in each worktree, merge what passes.
@@ -140,12 +162,14 @@ def facts(env, worktree, base):
 # ------------------------------------------------------------------ input
 
 def parse_run(args):
-    opts = {"tasks": None, "kind": None, "fallback": [], "base": "HEAD", "max_parallel": None,
-            "failover": DEFAULT_FAILOVER, "timeout": None, "owner": None, "worktrees": None, "ask": False,
+    opts = {"tasks": None, "kind": None, "fallback": [], "base": "HEAD", "max_parallel": None, "branch_prefix": None,
+            "label": None, "klass": None,
+            "failover": DEFAULT_FAILOVER, "timeout": None, "owner": None, "worktrees": None, "ask": False, "only": None,
             "trust_cwd": False, "json": False}
     valued = {"--tasks": "tasks", "--kind": "kind", "--fallback": "fallback", "--base": "base",
               "--max-parallel": "max_parallel", "--failover": "failover", "--timeout": "timeout",
-              "--owner": "owner", "--worktrees": "worktrees"}
+              "--owner": "owner", "--worktrees": "worktrees", "--only": "only", "--branch-prefix": "branch_prefix",
+              "--label": "label", "--class": "klass"}
     i = 0
     while i < len(args):
         arg = args[i]
@@ -199,6 +223,25 @@ def _value(flag, text):
             return lease.check_owner(text)
         except AkError as exc:
             raise AkError(str(exc), EXIT_USAGE)
+    if flag == "--class":
+        import models
+        return models.check_class(text)
+    if flag == "--branch-prefix":
+        prefix = text.rstrip("/")
+        if not valid_prefix(prefix):
+            raise AkError("--branch-prefix takes ref components such as dwp/PLAN_014 (letters, digits, '.', '_', '-', "
+                          "separated by '/'), got '%s'" % text, EXIT_USAGE)
+        return prefix
+    if flag == "--label":
+        if not text or len(text) > LABEL_MAX or any(ord(c) < 32 or ord(c) == 127 for c in text):
+            raise AkError("--label takes 1-%d printable characters" % LABEL_MAX, EXIT_USAGE)
+        return text
+    if flag == "--only":
+        import pick
+        try:
+            return pick.parse_pool(text, "--only")
+        except AkError as exc:
+            raise AkError(str(exc), EXIT_USAGE)
     if flag == "--base" and (not text or text.startswith("-")):
         raise AkError("--base takes a commit, branch or tag, got '%s'" % text, EXIT_USAGE)
     return text
@@ -231,7 +274,8 @@ def read_tasks(source, model, default_kind, fallback, stdin=None):
     out, seen = [], set()
     for index, task in enumerate(tasks, 1):
         if not isinstance(task, dict) or set(task) - set(TASK_KEYS):
-            raise AkError("task %d: a task is an object with id, prompt and an optional kind" % index, EXIT_USAGE)
+            raise AkError("task %d: a task is an object with id, prompt and optional kind, timeout and exclude" % index,
+                          EXIT_USAGE)
         tid, prompt, kind = task.get("id"), task.get("prompt"), task.get("kind", default_kind)
         if not isinstance(tid, str) or not TASK_ID.match(tid):
             raise AkError("task %d: the id is 1-32 lowercase letters, digits and '-', starting with a letter or digit"
@@ -248,7 +292,30 @@ def read_tasks(source, model, default_kind, fallback, stdin=None):
         kind = model.canonical(kind)
         if kind not in model.kinds:
             raise AkError("task '%s': unknown kind '%s'. Kinds: %s" % (tid, kind, " ".join(model.kind_names())), EXIT_USAGE)
-        out.append({"id": tid, "prompt": prompt, "kind": kind})
+        timeout = task.get("timeout")
+        if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+                                    or not 0 < timeout <= MAX_TASK_TIMEOUT):
+            raise AkError("task '%s': timeout is a number of seconds above 0 and at most %d" % (tid, MAX_TASK_TIMEOUT),
+                          EXIT_USAGE)
+        exclude = task.get("exclude", [])
+        if not isinstance(exclude, list) or not all(isinstance(e, str) and e.startswith("@") for e in exclude):
+            raise AkError("task '%s': exclude is a list of @profiles" % tid, EXIT_USAGE)
+        labels = []
+        for name in exclude:
+            try:
+                label = profiles.label(profiles.normalize(name[1:]))
+            except AkError as exc:
+                raise AkError("task '%s': %s" % (tid, exc), EXIT_USAGE)
+            if label not in labels:
+                labels.append(label)
+        klass = task.get("class")
+        if klass is not None:
+            import models
+            try:
+                models.check_class(klass)
+            except AkError as exc:
+                raise AkError("task '%s': %s" % (tid, exc), EXIT_USAGE)
+        out.append({"id": tid, "prompt": prompt, "kind": kind, "timeout": timeout, "exclude": labels, "class": klass})
     return out
 
 
@@ -266,7 +333,9 @@ class Run(object):
         self.directory = os.path.join(root(env), run_id)
         trees = os.path.join(os.path.abspath(opts["worktrees"]), run_id) if opts["worktrees"] \
             else os.path.join(self.directory, "wt")
-        self.lanes = [{"id": t["id"], "kind": t["kind"], "prompt": t["prompt"], "branch": "ak/%s/%s" % (run_id, t["id"]),
+        self.lanes = [{"id": t["id"], "kind": t["kind"], "prompt": t["prompt"],
+                       "branch": branch_name(run_id, t["id"], opts.get("branch_prefix")),
+                       "timeout": t.get("timeout"), "exclude": list(t.get("exclude") or []), "class": t.get("class"),
                        "worktree": os.path.join(trees, t["id"]), "log": os.path.join(self.directory, t["id"] + ".log"),
                        "created": False, "state": "pending", "result": None} for t in tasks]
         self.lock = threading.Lock()            # the record and the lanes' states
@@ -281,6 +350,7 @@ class Run(object):
         """Write the record. Call with self.lock held (or before any lane runs)."""
         doc = {"schema": RECORD_SCHEMA, "run_id": self.run_id, "repo": self.repo, "base": self.base,
                "owner": self.owner, "created_at": int(self.created), "pid": os.getpid(), "status": self.status,
+               "branch_prefix": self.opts.get("branch_prefix"), "label": self.opts.get("label"),
                "lanes": [{"id": lane["id"], "kind": lane["kind"], "branch": lane["branch"], "worktree": lane["worktree"],
                           "log": lane["log"], "created": lane["created"],
                           "exit": lane["result"]["exit"] if lane["result"] else None} for lane in self.lanes]}
@@ -317,10 +387,21 @@ def run_argv(run, lane, moves_left=None):
         argv += ["--failover", str(moves_left)]
     for label in list(run.spent):
         argv += ["--exclude", label]
+    if opts.get("only"):
+        argv += ["--only", ",".join(opts["only"])]
     if opts["fallback"]:
         argv += ["--fallback", ",".join(opts["fallback"])]
-    if opts["timeout"]:
+    timeout = lane.get("timeout")
+    if timeout is not None:
+        argv += ["--timeout", ("%g" % timeout)]
+    elif opts["timeout"]:
         argv += ["--timeout", opts["timeout"]]
+    klass = lane.get("class") or opts.get("klass")
+    if klass:
+        argv += ["--class", klass]
+    for label in lane.get("exclude") or []:
+        if label not in run.spent:
+            argv += ["--exclude", label]
     if opts["ask"]:
         argv.append("--ask")
     if opts["trust_cwd"]:
@@ -345,7 +426,8 @@ def attempt(run, lane, moves_left=None):
         before = _leases(run)
         fd = os.open(lane["log"], os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         try:
-            proc = subprocess.Popen(run_argv(run, lane, moves_left), cwd=lane["worktree"], env=run.env, stdin=subprocess.DEVNULL,
+            lane_env = dict(run.env, AGENTKIT_FANOUT_RUN=run.run_id)     # names the run in ak ps --all; ak run drops it
+            proc = subprocess.Popen(run_argv(run, lane, moves_left), cwd=lane["worktree"], env=lane_env, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=fd, **popen)
         finally:
             os.close(fd)
@@ -530,6 +612,18 @@ def execute(model, opts, env, cwd=None, now=None, stdin=None):
     code, base = git(env, repo, "rev-parse", "-q", "--verify", "%s^{commit}" % opts["base"])
     if code != 0 or not base:
         raise AkError("--base %s is not a commit in this repository" % opts["base"], EXIT_USAGE)
+    import models
+    for task in tasks:
+        # Before anything is created: a lane the model policy would refuse is refused here.
+        for kind in [task["kind"]] + [model.canonical(k) for k in opts["fallback"]]:
+            models.resolve(model, kind, env, None, task.get("class") or opts.get("klass"), headless=True)
+    if opts.get("branch_prefix"):
+        # Before anything is created: a lane never takes over a branch that already exists.
+        taken = [t["id"] for t in tasks
+                 if git(env, repo, "rev-parse", "-q", "--verify", "refs/heads/" + branch_name("", t["id"], opts["branch_prefix"]))[0] == 0]
+        if taken:
+            raise AkError("branch %s already exists; pick another --branch-prefix"
+                          % branch_name("", taken[0], opts["branch_prefix"]), EXIT_USAGE)
     run_id = new_run_id(now)
     for _ in range(8):                          # an id already on record is another run's: never share its record
         if not os.path.lexists(os.path.join(root(env), run_id)):
@@ -594,6 +688,7 @@ def execute(model, opts, env, cwd=None, now=None, stdin=None):
     import usage
     return code, {"schema": SCHEMA, "interface": common.INTERFACE, "generated_at": usage.iso_utc(time.time()),
                   "run_id": run_id, "repo": repo, "base": base, "owner": run.owner, "exit": code, "lanes": lanes,
+                  "label": opts.get("label"), "branch_prefix": opts.get("branch_prefix"),
                   "summary": summary}
 
 
@@ -682,13 +777,28 @@ def clean(env, run_id, discard=False):
             kept += 1
             continue
         tid = lane["id"]
-        branch = "ak/%s/%s" % (run_id, tid)             # derived, never read from the record
-        if lane.get("created") and os.path.lexists(str(lane.get("worktree"))):
+        prefix = doc.get("branch_prefix")
+        if prefix is not None and not valid_prefix(prefix):
+            lines.append("kept     %-16s the record names a branch prefix that is not one" % tid)
+            kept += 1
+            continue
+        # Derived from the run id and the lane id, never read from the record. With a prefix the name is
+        # no longer the run's own, so it is deleted only once its worktree proves it (below).
+        branch = branch_name(run_id, tid, prefix)
+        proven = prefix is None
+        present = lane.get("created") and os.path.lexists(str(lane.get("worktree")))
+        if present:
             problem = own_worktree(env, repo, run_id, lane)
             if problem:
                 lines.append("kept     %-16s %s" % (tid, problem))
                 kept += 1
                 continue
+            code, head = git(env, lane["worktree"], "symbolic-ref", "-q", "HEAD")
+            if prefix is not None and (code != 0 or head != "refs/heads/" + branch):
+                lines.append("kept     %-16s %s is not on branch %s" % (tid, lane["worktree"], branch))
+                kept += 1
+                continue
+            proven = True
             code, status = git(env, lane["worktree"], "status", "--porcelain=v1", "--untracked-files=all")
             if code != 0 or (status and not discard):
                 lines.append("kept     %-16s %s has uncommitted changes (--discard removes it)" % (tid, lane["worktree"]))
@@ -700,17 +810,21 @@ def clean(env, run_id, discard=False):
                          % (tid, branch, ahead, "" if ahead == 1 else "s"))
             kept += 1
             continue
-        if lane.get("created") and os.path.lexists(str(lane.get("worktree"))):
+        if present:
             code, _out = git(env, repo, "worktree", "remove", GIT_DISCARD, lane["worktree"])
             if code != 0:
                 lines.append("kept     %-16s git could not remove %s" % (tid, lane["worktree"]))
                 kept += 1
                 continue
         git(env, repo, "worktree", "prune")
-        if ahead is not None:                           # the branch exists
+        if ahead is not None and proven:                # the branch exists, and is this run's
             git(env, repo, "branch", "-D", branch)
         _unlink(os.path.join(directory, tid + ".log"))
-        lines.append("removed  %-16s %s" % (tid, branch))
+        if ahead is not None and not proven:
+            lines.append("removed  %-16s (branch %s left: its worktree is gone, so it cannot be proven this run's)"
+                         % (tid, branch))
+        else:
+            lines.append("removed  %-16s %s" % (tid, branch))
     if kept:
         return EXIT_KEPT, lines + ["run %s: %d lane%s kept; its record stays" % (run_id, kept, "" if kept == 1 else "s")]
     # Every lane is gone: the record goes too. Known names only, never a tree.

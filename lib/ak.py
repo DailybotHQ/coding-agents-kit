@@ -1,6 +1,6 @@
 """ak / agentkit — the python core behind bin/ak.
 
-    ak <kind> [@profile] [--ask | --auto] [--trust-cwd] [-c | --continue | -r [id] | --resume [id] | -l] [--] [cli args…]
+    ak <kind> [@profile] [--ask | --auto] [--trust-cwd] [--model NAME | --class C] [-c | --continue | -r [id] | --resume [id] | -l] [--] [cli args…]
     ak run <kind> [@profile] [--cwd DIR] [--timeout SECONDS] [--output-format text|json] [--ask | --auto] [--trust-cwd] -- "<prompt>"
     ak run <kind> --pick [--failover N] [--fallback KIND,KIND] [--owner ADDR] [--exclude @profile]... [the same options] -- "<prompt>"
     ak fanout run --tasks FILE|- [--kind KIND] [--fallback KIND,KIND] [--base REF] [--max-parallel N] [--failover N] [--json] | ak fanout ls | ak fanout clean <run-id> [--discard]
@@ -16,7 +16,7 @@
     ak install [<cli>…] [--all]
     ak update [<kind-or-cli>…] [--version VERSION] [--take-over] [--json]
     ak last [-c | -r] | ak last ls
-    ak ps [--json]
+    ak ps [--all] [--json]
     ak --skill [setup | orchestrate] | --version | --help
 """
 
@@ -30,7 +30,7 @@ import kinds  # noqa: E402
 from common import AkError  # noqa: E402
 
 USAGE = """usage:
-  ak <kind> [@profile] [--ask | --auto] [--trust-cwd] [-c | --continue | -r [id] | --resume [id] | -l] [--] [cli args…]
+  ak <kind> [@profile] [--ask | --auto] [--trust-cwd] [--model NAME | --class C] [-c | --continue | -r [id] | --resume [id] | -l] [--] [cli args…]
   ak run <kind> [@profile] [--cwd DIR] [--timeout SECONDS] [--output-format text|json] [--ask | --auto] [--trust-cwd] -- "<prompt>"
   ak run <kind> --pick [--failover N] [--fallback KIND,KIND] [--owner ADDR] [--exclude @profile]... [the same options] -- "<prompt>"
   ak fanout run --tasks FILE|- [--kind KIND] [--fallback KIND,KIND] [--base REF] [--max-parallel N] [--failover N] [--json] | ak fanout ls | ak fanout clean <run-id> [--discard]
@@ -46,7 +46,7 @@ USAGE = """usage:
   ak install [<cli>…] [--all]
   ak update [<kind-or-cli>…] [--version VERSION] [--take-over] [--json]
   ak last [-c | -r] | ak last ls      (back to the last ak launch in this directory)
-  ak ps [--json]                      (the sessions ak launched that are still running, with their account's capacity)
+  ak ps [--all] [--json]              (the sessions ak launched that are still running, with their account's capacity)
   ak --skill [setup | orchestrate] | --version | --help
 
 Kinds: {kinds}

@@ -107,6 +107,8 @@ scope_fanout() {
   expect_eq "fanout: it never merges or moves the repository: same branch, same commit, clean" \
     "$(fanout_git "${FAN_REPO}" rev-parse HEAD):$(fanout_git "${FAN_REPO}" status --porcelain | wc -l | tr -d ' ')" "${FAN_BASE}:0"
   expect_eq "fanout: every lease is released" "$(ak -- lease ls)" "no active lease"
+  expect_eq "fanout: the lanes' ak ps records are gone once they end" \
+    "$(find "${BOX}/home/.local/state/agentkit/sessions" -name 'run-*.json' 2>/dev/null | wc -l | tr -d ' ')" 0
   record="${BOX}/home/.local/state/agentkit/fanout/${run}/run.json"
   expect_eq "fanout record: 0600, finished, both lanes created with their paths" \
     "$(file_mode "${record}"):$(json_get "${record}" '[d["status"], d["repo"] == d["repo"], [[l["id"], l["created"], l["exit"]] for l in d["lanes"]]]')" \
@@ -143,6 +145,82 @@ scope_fanout() {
   expect_eq "fanout: --worktrees places the lanes under DIR/<run id>/<task id>" \
     "$(json_get "${BOX}/fan2.json" 'd["lanes"][1]["worktree"]')" "${BOX}/trees/${run}/docs"
   check "fanout: ... starting from the base, not from the newer HEAD" bash -c '[[ ! -e "$1/second.txt" ]]' _ "${BOX}/trees/${run}/docs"
+
+  # --- ak ps --all sees the lanes of a run ------------------------------------------
+  local lanes_seen fanpid
+  fanout_tasks "${tasks}" claude seen
+  ( cd "${FAN_REPO}" && exec env -i HOME="${BOX}/home" PATH="${BOX}/bin:${BASE_PATH}" TMPDIR="${BOX}/tmp" AGENTKIT_KEYCHAIN=off \
+      AGENTKIT_PERMISSIONS=ask "${FAN_URLS[@]}" FAKE_MODE=headless FAKE_SLEEP=4 \
+      bash "${ROOT}/bin/ak" fanout run --tasks "${tasks}" --json >"${BOX}/seen.json" 2>/dev/null ) &
+  fanpid=$!; lanes_seen=""; tries=0
+  while [[ ${tries} -lt 60 && -z "${lanes_seen}" ]]; do
+    ak_split -- ps --all --json
+    lanes_seen="$(json_get "${BOX}/out" '[s["run_id"] for s in d["sessions"] if s["mode"] == "run"]' 2>/dev/null | grep -v '^\[\]$' || true)"
+    tries=$((tries + 1))
+    "${AK_PY}" -c 'import time; time.sleep(0.1)'
+  done
+  wait "${fanpid}"
+  expect_eq "fanout: while a lane runs, ak ps --all lists it with the run's id" "${lanes_seen}" "[\"$(json_get "${BOX}/seen.json" 'd["run_id"]')\"]"
+
+  # --- a fan-out that fits a plan: --branch-prefix, --label, per-task limits -------------
+  fanout_tasks "${tasks}" claude t-1 t-2
+  fanout_run -- fanout run --tasks "${tasks}" --branch-prefix dwp/PLAN_014 --label PLAN_014 --json; status=$?
+  expect_eq "fanout plan: lanes land on <prefix>/<id>; the label and prefix are echoed" \
+    "${status}:$(json_get "${BOX}/out" '[d["label"], d["branch_prefix"], [l["branch"] for l in d["lanes"]]]')" \
+    '0:["PLAN_014", "dwp/PLAN_014", ["dwp/PLAN_014/t-1", "dwp/PLAN_014/t-2"]]'
+  expect_eq "fanout plan: the branches exist in the repository" \
+    "$(fanout_git "${FAN_REPO}" branch --list 'dwp/PLAN_014/*' | wc -l | tr -d ' ')" 2
+  run="$(json_get "${BOX}/out" 'd["run_id"]')"
+  expect_eq "fanout plan: the record keeps the label and the prefix" \
+    "$(json_get "${BOX}/home/.local/state/agentkit/fanout/${run}/run.json" '[d["label"], d["branch_prefix"]]')" '["PLAN_014", "dwp/PLAN_014"]'
+  before="$(fanout_side_effects)"
+  fanout_run -- fanout run --tasks "${tasks}" --branch-prefix dwp/PLAN_014 --json; status=$?
+  expect_eq "fanout plan: a branch that already exists refuses the run (exit 2) before anything is created" \
+    "${status}:$(fanout_side_effects)" "2:${before}"
+  expect_has "fanout plan: ... naming the branch" "$(cat "${BOX}/err")" "branch dwp/PLAN_014/t-1 already exists"
+  out="$(ak -- fanout clean "${run}")"; status=$?
+  expect_eq "fanout plan: clean removes prefixed lanes and their branches" \
+    "${status}:$(fanout_git "${FAN_REPO}" branch --list 'dwp/PLAN_014/*' | wc -l | tr -d ' ')" "0:0"
+  fanout_run -- fanout run --tasks "${tasks}" --label "$(printf 'plan\tx')" --json; status=$?
+  expect_eq "fanout plan: a label with a control character is a usage error" "${status}" 2
+  for row in "--branch-prefix ../x" "--branch-prefix /x" ; do
+    # shellcheck disable=SC2086  # the words of one command line
+    fanout_run -- fanout run --tasks "${tasks}" ${row} --json; status=$?
+    expect_eq "fanout plan: '${row}' is a usage error" "${status}" 2
+  done
+  "${AK_PY}" -c 'import json, sys; json.dump({"tasks": [{"id": "slow", "prompt": "x", "kind": "claude", "timeout": 1}]}, open(sys.argv[1], "w"))' "${tasks}"
+  fanout_run FAKE_SLEEP=5 -- fanout run --tasks "${tasks}" --timeout 600 --failover 0 --json; status=$?
+  expect_eq "fanout plan: a task's own timeout wins over --timeout (exit 4)" "${status}:$(json_get "${BOX}/out" 'd["lanes"][0]["exit"]')" "1:4"
+  "${AK_PY}" -c 'import json, sys; json.dump({"tasks": [{"id": "picky", "prompt": "x", "kind": "claude", "exclude": ["@a"]}]}, open(sys.argv[1], "w"))' "${tasks}"
+  fanout_run -- fanout run --tasks "${tasks}" --json; status=$?
+  expect_eq "fanout plan: a task's own exclude keeps its lane off that account" "${status}:$(json_get "${BOX}/out" 'd["lanes"][0]["profile"]')" "0:@b"
+
+  # --- the model policy reaches every lane ---------------------------------------------
+  printf '[claude]\ndefault = "sonnet"\n[claude.classes]\nreasoning = "opus"\n' > "${BOX}/models.toml"
+  "${AK_PY}" -c 'import json, sys; json.dump({"tasks": [{"id": "think", "prompt": "x", "kind": "claude", "class": "reasoning"}, {"id": "do", "prompt": "y", "kind": "claude"}]}, open(sys.argv[1], "w"))' "${tasks}"
+  : > "${BOX}/log"
+  fanout_run AGENTKIT_MODELS="${BOX}/models.toml" -- fanout run --tasks "${tasks}" --max-parallel 1 --json; status=$?
+  expect_eq "fanout models: a task's class and the policy default reach the lanes' CLIs" \
+    "${status}:$(grep -A1 '^ARG=--model$' "${BOX}/log" | grep -v -- '--model' | sed -n 's/^ARG=//p' | sort | tr '\n' ' ')" "0:opus sonnet "
+  printf '[claude]\ndeny = ["*"]\ndefault = "sonnet"\n' > "${BOX}/models.toml"
+  before="$(fanout_side_effects)"
+  fanout_run AGENTKIT_MODELS="${BOX}/models.toml" -- fanout run --tasks "${tasks}" --json; status=$?
+  expect_eq "fanout models: a lane the policy refuses stops the run (exit 2) before anything is created" \
+    "${status}:$(fanout_side_effects)" "2:${before}"
+  "${AK_PY}" -c 'import json, sys; json.dump({"tasks": [{"id": "a", "prompt": "x", "kind": "claude", "class": "thinking"}]}, open(sys.argv[1], "w"))' "${tasks}"
+  fanout_run -- fanout run --tasks "${tasks}" --json; status=$?
+  expect_eq "fanout models: an unknown class in a task is a usage error" "${status}" 2
+
+  # --- the declared pool ---------------------------------------------------------
+  fanout_tasks "${tasks}" claude one two
+  fanout_run -- fanout run --tasks "${tasks}" --only @b --max-parallel 1 --json; status=$?
+  expect_eq "fanout pool: --only keeps every lane inside the pool" \
+    "${status}:$(json_get "${BOX}/out" '[l["profile"] for l in d["lanes"]]')" '0:["@b", "@b"]'
+  fanout_run AGENTKIT_POOL=@b -- fanout run --tasks "${tasks}" --max-parallel 1 --json; status=$?
+  expect_eq "fanout pool: AGENTKIT_POOL reaches every lane" \
+    "${status}:$(json_get "${BOX}/out" '[l["profile"] for l in d["lanes"]]')" '0:["@b", "@b"]'
+  fanout_run -- fanout run --tasks "${tasks}" --only @bad/name --json; status=$?
+  expect_eq "fanout pool: a bad --only is a usage error" "${status}" 2
 
   # --- lanes in parallel, an exclusive account one lane at a time -----------------
   fanout_tasks "${tasks}" claude one two three

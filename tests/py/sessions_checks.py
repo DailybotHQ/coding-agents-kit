@@ -61,8 +61,8 @@ def doc_of(path):
 
 path = sessions.record(env_for(), MODEL.kind("claude"), "work", True, now=NOW)
 doc = doc_of(path) if path else {}
-KEYS = ["cli", "cwd", "herdr_pane", "host", "kind", "pid", "posture", "proc_start", "profile", "provider", "schema",
-        "started_at"]
+KEYS = ["cli", "cwd", "herdr_pane", "herdr_server", "host", "kind", "mode", "pid", "posture", "proc_start", "profile",
+        "provider", "schema", "started_at"]
 check("sessions record: one file under the state directory's sessions/",
       path is not None and os.path.dirname(path) == os.path.join(STATE, "sessions") and len(files()) == 1, str(files()))
 check("sessions record: it holds exactly the documented keys", sorted(doc) == KEYS, str(sorted(doc)))
@@ -271,8 +271,8 @@ check("ps: only live sessions are listed, oldest first",
       == [("codex", "@default"), ("claude", "@work"), ("claude-glm", "@default")], out)
 check("ps: the output validates against docs/schema/sessions-v1.json", schema_valid(out) == "valid", schema_valid(out))
 check("ps: each session carries exactly the documented keys",
-      all(sorted(r) == ["capacity", "cli", "cwd", "herdr_pane", "kind", "mode", "pid", "pid_verified", "posture", "profile",
-                        "provider", "started_at"] for r in rows), str(rows[:1]))
+      all(sorted(r) == ["capacity", "cli", "cwd", "herdr_pane", "herdr_server", "kind", "leases", "mode", "pid", "pid_verified",
+                        "posture", "profile", "provider", "started_at"] for r in rows), str(rows[:1]))
 check("ps: pid, mode, posture, pane, provider and the UTC launch time",
       (rows[0]["pid"], rows[0]["mode"], rows[0]["posture"], rows[0]["herdr_pane"], rows[0]["provider"], rows[0]["started_at"])
       == (a.pid, "interactive", "ask", None, None, usage.iso_utc(NOW - 300))
@@ -314,6 +314,28 @@ code, tolerant = ps(env=bad_env)
 check("ps capacity: a bad threshold setting does not hide the sessions", code == 0 and len(json.loads(tolerant)["sessions"]) == 3)
 check("ps: no key value reaches the output", PLANTED not in out and PLANTED not in ps(())[1])
 
+import lease as lease_mod  # noqa: E402
+
+lease_mod.take(PS_ENV, ("claude", "@work", False), "local:w9:p1", 3600, "handoff", NOW + 590, kind="claude")
+lease_mod.take(PS_ENV, ("zai", "@default", False), "fanout:run-x", 3600, None, NOW + 590, kind="claude-glm")
+lease_mod.take(PS_ENV, ("claude", "@default", False), "someone:else", 3600, "brain", NOW + 590, kind="claude")
+_c, leased = ps()
+by_kind = dict((r["kind"], r["leases"]) for r in json.loads(leased)["sessions"])
+check("ps leases: a session lists the leases on its account, owner and purpose",
+      by_kind.get("claude") == [{"owner": "local:w9:p1", "purpose": "handoff"}], str(by_kind))
+check("ps leases: a provider kind's session lists the provider account's leases",
+      by_kind.get("claude-glm") == [{"owner": "fanout:run-x", "purpose": None}], str(by_kind))
+check("ps leases: a lease on another profile of the same CLI is not this session's",
+      by_kind.get("codex") == [] and all(l["owner"] != "someone:else" for ls in by_kind.values() for l in ls), str(by_kind))
+check("ps leases: the output still validates", schema_valid(leased) == "valid", schema_valid(leased))
+with open(os.path.join(PS_STATE, "leases", "leases.json"), "w") as handle:
+    handle.write("{ damaged")
+code, broken = ps()
+check("ps leases: an unreadable lease store hides the leases, never the sessions",
+      code == 0 and len(json.loads(broken)["sessions"]) == 3 and all(r["leases"] == [] for r in json.loads(broken)["sessions"]),
+      broken[:200])
+os.remove(os.path.join(PS_STATE, "leases", "leases.json"))
+
 unverified = json.loads(json.dumps(sessions.document(MODEL, PS_ENV, NOW + 600, start=lambda pid: None)))
 check("ps: where the start time cannot be read the session is listed as unverified",
       len(unverified["sessions"]) == 3 and not any(r["pid_verified"] for r in unverified["sessions"]), str(unverified))
@@ -328,7 +350,7 @@ check("ps table: the account, posture, pane and dated capacity of a session",
 check("ps table: a session without a cached reading shows a dash, never a guess",
       any(str(a.pid) in line and " ask " in line and "  -  " in line for line in lines), table)
 check("ps: an unknown argument is a usage error (exit 2)", ps(("--bogus",))[0] == common.EXIT_USAGE)
-check("ps: --help prints the grammar and exits 0", ps(("--help",))[0] == 0 and "ak ps [--json]" in ps(("--help",))[1])
+check("ps: --help prints the grammar and exits 0", ps(("--help",))[0] == 0 and "ak ps [--all] [--json]" in ps(("--help",))[1])
 
 for proc in (a, b, c):
     proc.stdin.close()
@@ -368,6 +390,70 @@ for i in range(sessions.SWEEP_AT + 1):
 sessions.record(SW_ENV, MODEL.kind("claude"), "work", True, now=NOW + 2000)
 check("sessions sweep: it never removes another host's records",
       len([n for n in os.listdir(os.path.join(SW_STATE, "sessions")) if n.endswith("-far.json")]) == sessions.SWEEP_AT + 1)
+
+
+# ------------------------------------------------- thresholds, server, headless runs
+
+TH_STATE = os.path.join(TMP, "th-state")
+TH_ENV = env_for({"AGENTKIT_STATE_DIR": TH_STATE})
+check("ps thresholds: the defaults are stated (25, 10)", sessions.document(MODEL, TH_ENV, NOW)["thresholds"] == {"low": 25, "critical": 10})
+check("ps thresholds: AGENTKIT_CAPACITY_LOW / _CRITICAL are what is stated",
+      sessions.document(MODEL, dict(TH_ENV, AGENTKIT_CAPACITY_LOW="40", AGENTKIT_CAPACITY_CRITICAL="15"), NOW)["thresholds"]
+      == {"low": 40, "critical": 15})
+check("ps thresholds: invalid settings are null, never a guess",
+      sessions.document(MODEL, dict(TH_ENV, AGENTKIT_CAPACITY_LOW="lots"), NOW)["thresholds"] is None)
+
+sock = os.path.join(TMP, "herdr.sock")
+in_herdr = {"HERDR_ENV": "1", "HERDR_PANE_ID": "w1:p1", "HERDR_SOCKET_PATH": sock}
+server = sessions.server_of(in_herdr)
+check("ps server: inside Herdr the server id is opaque, stable, and never the socket path",
+      bool(server) and server.startswith("herdr-") and server == sessions.server_of(dict(in_herdr)) and sock not in server
+      and "herdr.sock" not in server, str(server))
+check("ps server: another socket is another server; outside Herdr there is none",
+      sessions.server_of(dict(in_herdr, HERDR_SOCKET_PATH=sock + "2")) != server and sessions.server_of({"HERDR_SOCKET_PATH": sock}) is None)
+a1, a2 = sleeper(), sleeper()
+plant_dir = os.path.join(TH_STATE, "sessions")
+os.makedirs(plant_dir, exist_ok=True)
+for name, proc, srv, at in (("1-one", a1, "herdr-aaaaaaaaaaaa", 100), ("2-two", a2, "herdr-bbbbbbbbbbbb", 200)):
+    state.write_json(os.path.join(plant_dir, name + ".json"),
+                     {"schema": sessions.RECORD_SCHEMA, "host": sessions.host(), "pid": proc.pid, "proc_start": sessions.proc_start(proc.pid),
+                      "kind": "claude", "cli": "claude", "provider": None, "profile": "@work", "cwd": TMP, "started_at": int(NOW) - at,
+                      "posture": "auto", "herdr_pane": "w1:p1", "herdr_server": srv, "mode": "interactive"})
+listed = sessions.document(MODEL, TH_ENV, NOW)["sessions"]
+check("ps server: the same pane id under two Herdr servers is two sessions, not one",
+      sorted(r["herdr_server"] for r in listed) == ["herdr-aaaaaaaaaaaa", "herdr-bbbbbbbbbbbb"], str(listed))
+blob = open(os.path.join(plant_dir, "1-one.json")).read()
+rec = doc_of(sessions.record(dict(TH_ENV, **in_herdr), MODEL.kind("claude"), "work", True, now=NOW))
+check("ps server: a launch records the server id, never the socket path",
+      rec["herdr_server"] == server and sock not in json.dumps(rec), str(rec))
+
+run_path = sessions.record_run(TH_ENV, MODEL.kind("codex"), "work", False, TMP, run_id="20260101-000000-abcd",
+                               owner="fanout:20260101-000000-abcd", now=NOW + 5)
+runs = sessions.document(MODEL, TH_ENV, NOW + 10, runs=True)["sessions"]
+mine = [r for r in runs if r["mode"] == "run"]
+check("ps --all: a headless run is listed with mode run, its fan-out run id and owner",
+      [(r["pid"], r["kind"], r["profile"], r["posture"], r["run_id"], r["owner"]) for r in mine]
+      == [(os.getpid(), "codex", "@work", "ask", "20260101-000000-abcd", "fanout:20260101-000000-abcd")], str(mine))
+check("ps: without --all a headless run is not listed",
+      not [r for r in sessions.document(MODEL, TH_ENV, NOW + 10)["sessions"] if r["mode"] == "run"])
+check("ps --all: an interactive session carries no run_id or owner key",
+      all("run_id" not in r and "owner" not in r for r in runs if r["mode"] == "interactive"))
+again = sessions.record_run(TH_ENV, MODEL.kind("claude"), "b", False, TMP, now=NOW + 20)
+mine = [r for r in sessions.document(MODEL, TH_ENV, NOW + 30, runs=True)["sessions"] if r["mode"] == "run"]
+check("ps --all: a run that moves to another account rewrites its one record",
+      again == run_path and [(r["kind"], r["profile"], r["run_id"], r["owner"]) for r in mine] == [("claude", "@b", None, None)], str(mine))
+sessions.forget(run_path)
+check("ps --all: forget() removes it", not os.path.exists(run_path))
+bad = sessions.record_run(TH_ENV, MODEL.kind("codex"), "w", False, TMP, run_id="../../x", owner="bad owner!", now=NOW)
+check("ps --all: a run id or owner of the wrong form is recorded as null", doc_of(bad)["run_id"] is None and doc_of(bad)["owner"] is None)
+sessions.forget(bad)
+out = json.dumps(sessions.document(MODEL, TH_ENV, NOW + 30, runs=True))
+check("ps --all: the document validates against the schema", schema_valid(out) == "valid", schema_valid(out))
+check("ps --all: --all parses, an unknown argument still does not",
+      ps(("--all", "--json"), env=TH_ENV)[0] == 0 and ps(("--everything",), env=TH_ENV)[0] == 2)
+for proc in (a1, a2):
+    proc.stdin.close()
+    proc.wait()
 
 if FAILS:
     sys.exit(1)

@@ -588,8 +588,8 @@ timeout_s = 10
 anthropic_base = "{ZAI_ANTHROPIC_BASE_URL:-https://api.z.ai/api/anthropic}"
 openai_base = "{ZAI_CODING_BASE_URL:-https://api.z.ai/api/coding/paas/v4}"
 codex_base = "{ZAI_CODEX_BASE_URL:-https://api.z.ai/api/v1}"
-opus = "{ZAI_DEFAULT_OPUS_MODEL:-glm-5.3}"
-sonnet = "{ZAI_DEFAULT_SONNET_MODEL:-glm-5.3}"
+opus = "{ZAI_DEFAULT_OPUS_MODEL:-glm-5.4}"
+sonnet = "{ZAI_DEFAULT_SONNET_MODEL:-glm-5.4}"
 haiku = "{ZAI_DEFAULT_HAIKU_MODEL:-glm-5.3-flash}"
 
 [providers.azure]
