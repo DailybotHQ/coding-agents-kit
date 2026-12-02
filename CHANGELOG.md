@@ -13,6 +13,10 @@ permission posture changes.
 
 ## [Unreleased]
 
+### Changed
+
+- **Z.AI GLM defaults move to the latest models.** The opus and sonnet slots of every `*-glm` kind now default to `glm-5.4` (GLM-5.4, Z.AI's flagship on the GLM Coding Plan), up from `glm-5.3`; the haiku slot stays on `glm-5.3-flash`, still the latest fast model (natively multimodal). `ZAI_DEFAULT_*_MODEL` still override them. `docs/kinds.md` explains Z.AI's `[1m]` suffix for a 1M context in `claude-glm`.
+
 ### Added
 
 - **A model policy.** `~/.config/agentkit/models.toml` (`AGENTKIT_MODELS` moves it) names, per kind or CLI, a `default` model, a model per task class (`reasoning`, `execution`), models to `deny` and a version `floor`. `--class C` on `ak <kind>`, `ak run`, `ak pick` (also `--kinds … --class-for K=C`) and `ak fanout` (also per task) launches the class's model. Deny and floor refuse with exit 2 and never substitute; a guarded table with no model to pass, or a policy model for a CLI whose model flag ak does not know (Grok today), is refused rather than starting the CLI's own default. `ak run` gains `--model`. pick-v2 gains the optional `class` key and carries `--class` in its launch argv. Without the file nothing changes. See [`docs/models.md`](docs/models.md).

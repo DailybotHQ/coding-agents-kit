@@ -92,8 +92,8 @@ scope_dispatch() {
   dispatch_case "codex-glm -c" "-p|glm|resume|--last" ZAI_CODING_API_KEY=fake-zai-one
   dispatch_case "codex-xai -r abc" "-p|xai|resume|abc" XAI_API_KEY=fake-xai-one
   dispatch_case "opencode-xai -c" "-m|xai/grok-4.3|--continue" XAI_API_KEY=fake-xai-one
-  dispatch_case "opencode-glm" "-m|zai-coding-plan/glm-5.3" ZAI_CODING_API_KEY=fake-zai-one
-  dispatch_case "pi-glm -r abc" "--provider|zai-glm|--model|glm-5.3|--models|zai-glm/glm-5.3,zai-glm/glm-5.3-flash|--session|abc" ZAI_CODING_API_KEY=fake-zai-one
+  dispatch_case "opencode-glm" "-m|zai-coding-plan/glm-5.4" ZAI_CODING_API_KEY=fake-zai-one
+  dispatch_case "pi-glm -r abc" "--provider|zai-glm|--model|glm-5.4|--models|zai-glm/glm-5.4,zai-glm/glm-5.3-flash|--session|abc" ZAI_CODING_API_KEY=fake-zai-one
   dispatch_case "pi-azure" "--provider|azure-foundry|--model|my-dep|--models|azure-foundry/my-dep" \
     AZURE_OPENAI_API_KEY=fake-azure-one AZURE_OPENAI_RESOURCE=res AZURE_OPENAI_MODEL_DAILY=my-dep
   out="$(ak ZAI_CODING_API_KEY=fake-zai-one -- claude-glm -c)"
