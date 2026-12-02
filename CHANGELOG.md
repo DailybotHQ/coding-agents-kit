@@ -13,19 +13,14 @@ permission posture changes.
 
 ## [Unreleased]
 
-### Changed
+## [1.6.0] - 2026-12-02
 
-- **Z.AI GLM defaults move to the latest models.** The opus and sonnet slots of every `*-glm` kind now default to `glm-5.4` (GLM-5.4, Z.AI's flagship on the GLM Coding Plan), up from `glm-5.3`; the haiku slot stays on `glm-5.3-flash`, still the latest fast model (natively multimodal). `ZAI_DEFAULT_*_MODEL` still override them. `docs/kinds.md` explains Z.AI's `[1m]` suffix for a 1M context in `claude-glm`.
-
-### Added
-
-- **A model policy.** `~/.config/agentkit/models.toml` (`AGENTKIT_MODELS` moves it) names, per kind or CLI, a `default` model, a model per task class (`reasoning`, `execution`), models to `deny` and a version `floor`. `--class C` on `ak <kind>`, `ak run`, `ak pick` (also `--kinds … --class-for K=C`) and `ak fanout` (also per task) launches the class's model. Deny and floor refuse with exit 2 and never substitute; a guarded table with no model to pass, or a policy model for a CLI whose model flag ak does not know (Grok today), is refused rather than starting the CLI's own default. `ak run` gains `--model`. pick-v2 gains the optional `class` key and carries `--class` in its launch argv. Without the file nothing changes. See [`docs/models.md`](docs/models.md).
-
-- **The `ak run` envelope has a schema**, [`docs/schema/run-envelope-v1.json`](docs/schema/run-envelope-v1.json). `attempts[].reason` and `failover` are closed sets that only grow (a new value is a new interface minor), the exit codes are stated stable, and every schema says its identifiers are profile names. `docs/usage.md` lists which window ids mean the same across vendors for `--need`, and `docs/run.md` states that `ak capacity --self` works inside an `ak run --pick` or `ak fanout` lane.
-- **A fan-out that fits a plan.** `ak fanout run --branch-prefix P` puts lanes on `P/<id>` (refused before anything is created when such a branch exists), `--label TEXT` is echoed in `fanout-v1` and the record, and a task may carry its own `timeout` and `exclude`. `ak fanout clean` deletes a prefixed branch only when the lane's proven worktree has it checked out. Additive.
-- **`ak ps` shows more.** `--json` carries the effective `thresholds` `{low, critical}` and, per session, `herdr_server` (an opaque id: pane ids are unique per Herdr server, not per host). `ak ps --all` also lists running headless `ak run` processes (`mode` `run`, with `run_id` for fan-out lanes and `owner`). `ak ps` without `--all` lists what it listed before. Additive.
-- **Leases are visible.** With `ak run --pick --owner`, each entry of `attempts` carries `lease: {owner, released}` (or `null` when the lease could not be taken), and `docs/run.md` states its lifetime. Each `ak ps --json` session carries `leases: [{owner, purpose}]` for its account. Additive.
-- **A declared account pool.** `--only @a,@b` on `ak pick` (also with `--kinds`), `ak run --pick` and `ak fanout run`, or `AGENTKIT_POOL=@a,@b` when no flag is given, keeps every choice — failover included — inside those profiles. A profile outside the pool is listed as `outside the pool` and never chosen. Additive; without either nothing changes.
+A minor release: native orchestration and a model policy. Interface stays
+**1** and every change is additive: `ak run` keeps its grammar, envelope
+and exit codes without the new flags, and nothing changes without
+`models.toml`. New separately versioned schemas: `sessions-v1` (`ak ps`),
+`fanout-v1` (`ak fanout`) and `run-envelope-v1` (the `ak run` envelope);
+`usage-v1` and pick-v2 gain optional keys.
 
 ### Added
 
@@ -83,6 +78,12 @@ permission posture changes.
   unmerged commits unless `--discard`, and removes a worktree only when it is
   provably that run's. It never merges, pushes or rebases. See
   [`docs/fanout.md`](docs/fanout.md).
+- **A model policy.** `~/.config/agentkit/models.toml` (`AGENTKIT_MODELS` moves it) names, per kind or CLI, a `default` model, a model per task class (`reasoning`, `execution`), models to `deny` and a version `floor`. `--class C` on `ak <kind>`, `ak run`, `ak pick` (also `--kinds … --class-for K=C`) and `ak fanout` (also per task) launches the class's model. Deny and floor refuse with exit 2 and never substitute; a guarded table with no model to pass, or a policy model for a CLI whose model flag ak does not know (Grok today), is refused rather than starting the CLI's own default. `ak run` gains `--model`. pick-v2 gains the optional `class` key and carries `--class` in its launch argv. Without the file nothing changes. See [`docs/models.md`](docs/models.md).
+- **The `ak run` envelope has a schema**, [`docs/schema/run-envelope-v1.json`](docs/schema/run-envelope-v1.json). `attempts[].reason` and `failover` are closed sets that only grow (a new value is a new interface minor), the exit codes are stated stable, and every schema says its identifiers are profile names. `docs/usage.md` lists which window ids mean the same across vendors for `--need`, and `docs/run.md` states that `ak capacity --self` works inside an `ak run --pick` or `ak fanout` lane.
+- **A fan-out that fits a plan.** `ak fanout run --branch-prefix P` puts lanes on `P/<id>` (refused before anything is created when such a branch exists), `--label TEXT` is echoed in `fanout-v1` and the record, and a task may carry its own `timeout` and `exclude`. `ak fanout clean` deletes a prefixed branch only when the lane's proven worktree has it checked out. Additive.
+- **`ak ps` shows more.** `--json` carries the effective `thresholds` `{low, critical}` and, per session, `herdr_server` (an opaque id: pane ids are unique per Herdr server, not per host). `ak ps --all` also lists running headless `ak run` processes (`mode` `run`, with `run_id` for fan-out lanes and `owner`). `ak ps` without `--all` lists what it listed before. Additive.
+- **Leases are visible.** With `ak run --pick --owner`, each entry of `attempts` carries `lease: {owner, released}` (or `null` when the lease could not be taken), and `docs/run.md` states its lifetime. Each `ak ps --json` session carries `leases: [{owner, purpose}]` for its account. Additive.
+- **A declared account pool.** `--only @a,@b` on `ak pick` (also with `--kinds`), `ak run --pick` and `ak fanout run`, or `AGENTKIT_POOL=@a,@b` when no flag is given, keeps every choice — failover included — inside those profiles. A profile outside the pool is listed as `outside the pool` and never chosen. Additive; without either nothing changes.
 
 ### Changed
 
@@ -91,6 +92,7 @@ permission posture changes.
   run by hand (pick, worktree, run, discard, re-pick). The rules the commands
   do not enforce stay the lead's: run the gate in each worktree, merge only
   what passes, never use an account the user did not offer.
+- **Z.AI GLM defaults move to the latest models.** The opus and sonnet slots of every `*-glm` kind now default to `glm-5.4` (GLM-5.4, Z.AI's flagship on the GLM Coding Plan), up from `glm-5.3`; the haiku slot stays on `glm-5.3-flash`, still the latest fast model (natively multimodal). `ZAI_DEFAULT_*_MODEL` still override them. `docs/kinds.md` explains Z.AI's `[1m]` suffix for a 1M context in `claude-glm`.
 
 ## [1.5.2] - 2026-11-19
 
@@ -943,7 +945,8 @@ First public release. **Interface 1.**
 Redesigned from the author's earlier coding-agents-setup-kit (wrappers,
 installers, provider writers) and profile work; see `CREDITS.md`.
 
-[Unreleased]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.5.2...HEAD
+[Unreleased]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.4.0...v1.5.0

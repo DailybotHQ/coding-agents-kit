@@ -5,7 +5,7 @@ import platform
 import subprocess
 import sys
 
-VERSION = "1.5.2"
+VERSION = "1.6.0"
 INTERFACE = 1
 
 # Exit codes (the `ak run` contract uses the same numbers everywhere).
