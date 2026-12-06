@@ -13,6 +13,20 @@ permission posture changes.
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-06
+
+A patch release with no runtime change: `ak` behaves exactly as in 1.6.0, and
+interface stays **1**. It ships the ecosystem release wave's sync so the
+kit's tag carries the current pins.
+
+### Changed
+
+- The vendored DeepWorkPlan pack moves to **v8.1.0** (host loops: Claude Code
+  `/loop`, Codex `/goal` and the headless `shared/loop.sh`; the plan-status
+  and next-action reports), herdr-peers to **v2.4.0** and ai-diff-reviewer to
+  **v3.4.1**, each verified against its release checksums. The addon registry
+  and `skills-lock.json` record them.
+
 ## [1.6.0] - 2026-12-02
 
 A minor release: native orchestration and a model policy. Interface stays
@@ -945,7 +959,8 @@ First public release. **Interface 1.**
 Redesigned from the author's earlier coding-agents-setup-kit (wrappers,
 installers, provider writers) and profile work; see `CREDITS.md`.
 
-[Unreleased]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.5.0...v1.5.1
