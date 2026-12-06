@@ -23,7 +23,7 @@ kit's tag carries the current pins.
 
 - The vendored DeepWorkPlan pack moves to **v8.1.0** (host loops: Claude Code
   `/loop`, Codex `/goal` and the headless `shared/loop.sh`; the plan-status
-  and next-action reports), herdr-peers to **v2.4.0** and ai-diff-reviewer to
+  and next-action reports), herdr-peers to **v2.4.1** and ai-diff-reviewer to
   **v3.4.1**, each verified against its release checksums. The addon registry
   and `skills-lock.json` record them.
 

@@ -19,11 +19,11 @@
     },
     "herdr-peers": {
       "source": "DailybotHQ/herdr-peers",
-      "ref": "v2.4.0",
-      "commit": "6807ce264c9ee5e180387d02991e54357f620051",
+      "ref": "v2.4.1",
+      "commit": "e19acfbc6b41969612dcf08b1be43c5ab29ae7e0",
       "sourceType": "github",
       "skillPath": "skills/herdr-peers/SKILL.md",
-      "computedHash": "53d7c35e1cc74581cab60ee4c7021c22a6ca09cbfc0f45ba8206f77d39fb8787"
+      "computedHash": "ced982f3fd23acd87c612a7c2f39781d959e871aafd34b64161a8e935991f8d9"
     }
   }
 }
