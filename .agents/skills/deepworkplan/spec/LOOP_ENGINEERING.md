@@ -64,8 +64,8 @@ plans, and their roles; `fleet ui` shows the map live. The daemon MAY read
 the queue and MUST NOT write it.
 
 These behaviors are the optional Herdr integration, documented in
-[herdr-peers v2.4.0 `autopilot.md` §§1–9](https://github.com/DailybotHQ/herdr-peers/blob/v2.4.0/skills/herdr-peers/autopilot.md)
-and [herdr-peers v2.4.0 `protocol.md` §12](https://github.com/DailybotHQ/herdr-peers/blob/v2.4.0/skills/herdr-peers/protocol.md#12-leadership-lead-notices-and-fencing).
+[herdr-peers v2.4.2 `autopilot.md` §§1–9](https://github.com/DailybotHQ/herdr-peers/blob/v2.4.2/skills/herdr-peers/autopilot.md)
+and [herdr-peers v2.4.2 `protocol.md` §12](https://github.com/DailybotHQ/herdr-peers/blob/v2.4.2/skills/herdr-peers/protocol.md#12-leadership-lead-notices-and-fencing).
 
 ## 2. The `autonomy` block (plan-contract/v8)
 
@@ -176,7 +176,11 @@ human's.
 A lead or lane that receives continue prompts — its own loop's, its lead's
 or a daemon's — MUST NOT spin. Each prompt runs the next-action step with
 `--nudge` (`PLAN_STATE.md` §10), which counts consecutive prompts at the
-same `journal_seq`; any journal progress resets the count. When the count
+same progress fingerprint (`progress` in the step's output: the plan's
+state, tasks started and closed, criteria satisfied, blocker and handoff);
+any real progress resets the count. A refused completion or a failing gate
+run appends to the journal but is not progress, so a loop retrying it
+stalls instead of spinning. When the count
 reaches the contract's `autonomy.stall_budget` (absent: 3) the step answers
 `stalled`, and the agent MUST record a blocker through the ledger (§3.1:
 class, resolver, one-line `needs`) and stop. The plan then reads

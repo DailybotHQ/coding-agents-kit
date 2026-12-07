@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/DailybotHQ/coding-agents-kit/blob/v1.6.1/docs/schema/fanout-v1.json",
+  "$id": "https://github.com/DailybotHQ/coding-agents-kit/blob/v1.6.2/docs/schema/fanout-v1.json",
   "title": "ak fanout run --json (fanout-v1)",
   "description": "The result of one fan-out: N tasks, each run in its own git worktree on its own new branch, on an account ak pick chose. One entry per task, in the order given. A lane's result is the agent's claim: nothing here was verified, merged, pushed or rebased by ak. Never contains a secret value or an account identity (e-mail, organisation, id); profiles are names. Consumers check `schema` and `interface` first; additional keys may appear in later minor versions. Identifiers are profile names (@default, @name), never an e-mail, an account id or a token.",
   "type": "object",
