@@ -13,6 +13,17 @@ permission posture changes.
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-06
+
+A patch release with no runtime change: `ak` behaves exactly as in 1.6.1, and
+interface stays **1**. It carries the ecosystem releases published after 1.6.1.
+
+### Changed
+
+- The vendored DeepWorkPlan pack moves to **v8.1.4**, herdr-peers to
+  **v2.4.2** and ai-diff-reviewer to **v3.4.3**, each verified against its
+  release checksums. The addon registry and `skills-lock.json` record them.
+
 ## [1.6.1] - 2026-12-06
 
 A patch release with no runtime change: `ak` behaves exactly as in 1.6.0, and
@@ -959,7 +970,8 @@ First public release. **Interface 1.**
 Redesigned from the author's earlier coding-agents-setup-kit (wrappers,
 installers, provider writers) and profile work; see `CREDITS.md`.
 
-[Unreleased]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.6.1...HEAD
+[Unreleased]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.6.2...HEAD
+[1.6.2]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.5.1...v1.5.2

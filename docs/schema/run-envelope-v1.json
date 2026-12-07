@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/DailybotHQ/coding-agents-kit/blob/v1.6.1/docs/schema/run-envelope-v1.json",
+  "$id": "https://github.com/DailybotHQ/coding-agents-kit/blob/v1.6.2/docs/schema/run-envelope-v1.json",
   "title": "ak run --output-format json (the interface 1 envelope)",
   "description": "The one JSON object ak run prints with --output-format json, also when the run never started. Part of interface 1: its keys and their meaning are frozen; keys are only ever added. The closed value sets below (attempts[].reason, failover) are additive-only: a new value is a new interface minor and is listed in the CHANGELOG, so a consumer may branch on the values it knows and treat an unknown one as 'stopped for another reason'. Identifiers are profile names (@default, @name), never an e-mail, an account id or a token; no secret value is ever in it. Exit codes are stable: 0 success, 1 agent failure, 2 usage, 3 nothing started (not installed, not logged in, key or profile missing, or with --pick no account with room), 4 timeout, 5 cancelled, >= 64 internal.",
   "type": "object",
