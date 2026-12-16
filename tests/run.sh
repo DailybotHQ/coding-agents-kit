@@ -18,7 +18,7 @@ FAKES="${TESTS}/fakes"
 export FAKES  # read by the scopes in tests/scopes/
 
 # Order matters only for readability of the report.
-ALL_SCOPES="harness lint kinds dispatch profiles permissions doctor usage usage-providers pick pick-kinds capacity lease setup setup-skill orchestrate-skill run fanout install update aliases skill hooks restore sessions security contract hygiene oss"
+ALL_SCOPES="harness lint kinds dispatch profiles permissions doctor usage usage-providers pick pick-kinds capacity lease setup setup-skill orchestrate-skill run fanout install update omarchy local aliases skill hooks restore sessions security contract hygiene oss"
 KNOWN_SCOPES="${ALL_SCOPES} live setup-docker-live harness-selftest"
 
 PASSES=0
@@ -49,8 +49,9 @@ SANDBOX="$(cd "${SANDBOX}" && pwd -P)"
 trap 'rm -rf "${SANDBOX}"' EXIT
 
 # A tiny system bin: python3 (the one under test) and nothing else that could
-# shadow a fake. Homebrew and ~/.local/bin are never on the suite's PATH, so a
-# real claude/codex/pi/cline can never answer in place of a fake.
+# shadow a fake. Homebrew and ~/.local/bin are never on the suite's PATH, and
+# the system directories come filtered (HOSTBIN below), so a real
+# claude/codex/pi/cline/qwen can never answer in place of a fake.
 SYSBIN="${SANDBOX}/sysbin"
 mkdir -p "${SYSBIN}"
 ln -s "${AK_PY}" "${SYSBIN}/python3"
@@ -58,7 +59,24 @@ ln -s "${AK_PY}" "${SYSBIN}/python3"
 # with a stub that finds nothing, so `ak usage` never sees a developer's real
 # Claude login during the suite (Keychain tests plant their own fake first).
 ln -s "${ROOT}/tests/fakes-host/security" "${SYSBIN}/security"
-BASE_PATH="${SYSBIN}:/usr/bin:/bin:/usr/sbin:/sbin"
+# The system directories, without the agent CLIs: on Arch-based systems
+# (Omarchy ships every agent as a pacman package) a real claude, codex, pi or
+# qwen lives in /usr/bin itself, and /bin and /sbin are links to it. HOSTBIN
+# mirrors those directories entry by entry, leaving out every name a fake
+# answers to (npm included: a system Node is common) and Omarchy's commands,
+# so hiding a fake really means "not installed".
+HOSTBIN="${SANDBOX}/hostbin"
+mkdir -p "${HOSTBIN}"
+HIDDEN_NAMES=" claude codex agent cursor-agent opencode pi cline grok agy antigravity qwen npm npx "
+for dir in /usr/bin /bin /usr/sbin /sbin; do
+  [[ -d "${dir}" ]] || continue
+  for entry in "${dir}"/*; do
+    name="${entry##*/}"
+    [[ "${HIDDEN_NAMES}" == *" ${name} "* || "${name}" == omarchy-* ]] && continue
+    [[ -e "${HOSTBIN}/${name}" || -L "${HOSTBIN}/${name}" ]] || ln -s "${entry}" "${HOSTBIN}/${name}"
+  done
+done
+BASE_PATH="${SYSBIN}:${HOSTBIN}"
 export BASE_PATH  # read by tests/lib.sh and the scopes
 
 # Proof that the real HOME is never touched: the kit's own paths must not

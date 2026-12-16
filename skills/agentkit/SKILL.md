@@ -1,7 +1,7 @@
 ---
 name: agentkit
 description: Launch, install and configure terminal coding agents (Claude Code, Codex, Cursor, OpenCode, Pi, Cline, Grok) through coding-agents-kit's `ak` command — accounts per CLI (profiles), provider routes (GLM, Azure, xAI), headless runs with a JSON result (`ak run`), the environment of a profile for other launchers (`ak env`), quota per account and the account with room (`ak usage`, `ak pick`), and a doctor. Use when the user mentions ak, agentkit or coding-agents-kit, asks to start or set up another coding-agent CLI or account, asks which account has room, or asks to run a prompt through another agent non-interactively.
-version: "1.6.2"
+version: "1.7.0"
 documentation_url: https://github.com/DailybotHQ/coding-agents-kit
 metadata: {"requires":{"anyBins":["ak","agentkit"]},"interface":1}
 ---
@@ -38,27 +38,30 @@ If `ak` is missing, tell the user and offer the install — it writes into
 their home directory, so do it only after they agree:
 
 ```bash
-git clone --branch v1.6.2 https://github.com/DailybotHQ/coding-agents-kit && ./coding-agents-kit/install.sh
+git clone --branch v1.7.0 https://github.com/DailybotHQ/coding-agents-kit && ./coding-agents-kit/install.sh
 ```
 
 (This skill itself installs with
-`npx --yes skills add DailybotHQ/coding-agents-kit@v1.6.2 --skill agentkit`.)
+`npx --yes skills add DailybotHQ/coding-agents-kit@v1.7.0 --skill agentkit`.)
 `ak --skill` prints the copy of this file that matches the installed kit.
 
 ## Kinds
 
 | Kind | CLI | Provider variants |
 | --- | --- | --- |
-| `claude` | Claude Code | `claude-glm` |
-| `codex` | Codex | `codex-glm`, `codex-azure`, `codex-xai` |
+| `claude` | Claude Code | `claude-glm`, `claude-local` |
+| `codex` | Codex | `codex-glm`, `codex-azure`, `codex-xai`, `codex-local` |
 | `cursor` | Cursor Agent (`agent`) | — |
-| `opencode` | OpenCode | `opencode-glm`, `opencode-azure`, `opencode-xai` |
-| `pi` | Pi | `pi-glm`, `pi-azure`, `pi-xai` |
+| `opencode` | OpenCode | `opencode-glm`, `opencode-azure`, `opencode-xai`, `opencode-local` |
+| `pi` | Pi | `pi-glm`, `pi-azure`, `pi-xai`, `pi-local` |
 | `cline` | Cline | `cline-azure`, `cline-xai` |
 | `grok` | Grok (native xAI) | — |
 | `antigravity` | Antigravity CLI (`agy`); a profile's own Google login on Linux and in containers, `GEMINI_API_KEY_<SUFFIX>` on macOS and Windows | — |
+| `qwen` | Qwen Code | `qwen-local` |
 
-Kind names equal Herdr's `--kind` values.
+Kind names equal Herdr's `--kind` values (`antigravity` and `qwen` have none).
+`*-local` kinds run the CLI on a model served locally (LM Studio by default,
+Ollama, llama.cpp, vLLM): `LOCAL_LLM_MODEL` names the model, no key needed.
 
 ## Launching (interactive)
 

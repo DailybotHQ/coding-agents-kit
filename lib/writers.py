@@ -127,8 +127,10 @@ def write_codex(path, provider_id, name, base_url, env_key, model, confine=None)
     return True
 
 
-def write_opencode(path, provider_id, env_key, base_url, models, confine=None):
-    """Merge ONE provider into opencode.json; never touches the global model."""
+def write_opencode(path, provider_id, env_key, base_url, models, confine=None, npm=None):
+    """Merge ONE provider into opencode.json; never touches the global model.
+    `npm` names the AI SDK package of a provider OpenCode does not know
+    (a custom one such as a local server: @ai-sdk/openai-compatible)."""
     data = _load_json_object(path, " (or point OPENCODE_CONFIG at another file)")
     providers = data.setdefault("provider", {})
     if not isinstance(providers, dict):
@@ -149,6 +151,8 @@ def write_opencode(path, provider_id, env_key, base_url, models, confine=None):
     options.update({"apiKey": "{env:%s}" % env_key, "baseURL": base_url})
     merged = dict(existing)
     merged.update({"options": options, "whitelist": whitelist, "models": model_map})
+    if npm:
+        merged["npm"] = npm
     if providers.get(provider_id) == merged:
         return False
     providers[provider_id] = merged
@@ -214,6 +218,21 @@ def write_antigravity(path, use_key, confine=None):
     return True
 
 
+def _number(ctx, spec, field):
+    """A writer's numeric field: a literal, or a template (a provider
+    variable such as {context_window}) that must expand to a positive integer."""
+    value = spec[field]
+    if isinstance(value, str):
+        value = ctx.expand(value).strip()
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        number = 0
+    if number <= 0:
+        raise WriterError("%s must be a positive integer, got %r" % (field, value))
+    return number
+
+
 def apply(kind, ctx):
     """Run the kind's writer (if any) with templates expanded in ctx.
     Returns the written path or None. Never receives the secret."""
@@ -233,12 +252,13 @@ def apply(kind, ctx):
                     ctx.expand(spec["model"]), confine=ctx.profile_dir)
     elif wtype == "opencode":
         write_opencode(path, spec["provider_id"], env_key, ctx.expand(spec["base_url"]),
-                       [ctx.expand(m) for m in spec["models"]], confine=ctx.profile_dir)
+                       [ctx.expand(m) for m in spec["models"]], confine=ctx.profile_dir,
+                       npm=spec.get("npm"))
     elif wtype == "antigravity":
         # Only whether the key is set decides; its value never reaches the file.
         write_antigravity(path, bool(env_key and ctx.env.get(env_key)), confine=ctx.profile_dir)
     elif wtype == "pi":
         write_pi(path, spec["provider_id"], ctx.expand(spec["base_url"]), env_key,
-                 spec["context_window"], spec["max_tokens"], spec["reasoning_effort"],
+                 _number(ctx, spec, "context_window"), _number(ctx, spec, "max_tokens"), spec["reasoning_effort"],
                  [ctx.expand(m) for m in spec["models"]], confine=ctx.profile_dir)
     return path

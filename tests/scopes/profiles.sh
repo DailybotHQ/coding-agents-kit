@@ -308,7 +308,7 @@ scope_profiles() {
   out="$(ak -- profiles add nope @2)"; status=$?
   expect_eq "profiles add refuses an unknown CLI" "${status}" 2
   out="$(ak -- profiles ls)"
-  if grep -qE '^claude +@2 +no +ZAI_CODING_API_KEY_2=set' <<<"${out}" && grep -qE '^codex +@work ' <<<"${out}" && [[ "${out}" != *fake-zai* ]]; then
+  if grep -qE '^claude +@2 +no +(.* )?ZAI_CODING_API_KEY_2=set' <<<"${out}" && grep -qE '^codex +@work ' <<<"${out}" && [[ "${out}" != *fake-zai* ]]; then
     pass "profiles ls shows CLI, profile, login and keys by name"
   else fail "profiles ls: ${out}"; fi
   printf '{}\n' > "${kroot}/codex/work/auth.json"

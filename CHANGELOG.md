@@ -13,6 +13,54 @@ permission posture changes.
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-16
+
+A minor release: Omarchy support, Qwen Code, and kinds for a local model
+server (LM Studio, Ollama, llama.cpp, vLLM). Interface stays **1**.
+
+### Added
+
+- **Qwen Code** (`ak qwen`): profiles through `QWEN_HOME`, `--yolo` as its
+  autonomy flag and `--approval-mode default` under the opt-out (looser
+  modes and tool pre-approval refused), `-c` / `-r`, `--model` as `-m`,
+  `ak run` over its JSON array (result and token usage), `ak install qwen`
+  pinned to npm integrity.
+- **Local models** (`providers.local`): `claude-local`, `codex-local`,
+  `opencode-local`, `pi-local` and `qwen-local` route each CLI to a model
+  served by LM Studio (the default address), Ollama, llama.cpp or vLLM.
+  `LOCAL_LLM_MODEL` names the model (never assumed), `LOCAL_LLM_HOST` moves
+  the server, the key is optional ([docs/local-models.md](docs/local-models.md)).
+  `claude-local` gives Claude Code the served context as its window
+  (`CLAUDE_CODE_MAX_CONTEXT_TOKENS`), so it compacts inside it, and runs it
+  bare (`CLAUDE_CODE_SIMPLE=1`), whose prompt fits a local context, with the
+  working directory's `AGENTS.md` (else `CLAUDE.md`, up to 24 KiB) handed
+  over by `--append-system-prompt-file` (a kind's new `context_file`;
+  `AGENTKIT_CONTEXT_FILE=off` leaves it out).
+- **Kind aliases** (`AGENTKIT_KIND_ALIASES` in the env file, such as
+  `claude-qwen=claude-local`): names of your own for any kind, accepted by
+  every command; an alias never shadows a kind or a CLI.
+- **Omarchy** ([docs/omarchy.md](docs/omarchy.md)): on Omarchy, `@default`
+  follows the subscription account Omarchy selected for Claude, Codex and
+  Grok (what its account dispatchers run); `ak doctor` shows an Omarchy
+  section (the CLI behind each dispatcher, the pacman package, the account)
+  and `omarchy install ai cli <name>` for missing CLIs. `AGENTKIT_OMARCHY=0`
+  turns it off.
+
+### Changed
+
+- `ak update` skips a CLI owned by a distribution package (a copy under
+  `/usr` that pacman names an owner for), naming the package and
+  `omarchy update` on Omarchy, instead of installing a copy the system one
+  shadows.
+- `ak install` refuses an npm-channel install when npm's global prefix is not
+  writable (a system Node, such as Arch's or Omarchy's `/usr`) before
+  `npm install` runs, and names the Omarchy package or a user prefix instead.
+- The OpenCode writer can record a custom provider's AI SDK package (`npm`),
+  and Pi's writer takes its context window and output limit from provider
+  variables.
+- The test suite pins a neutral `os-release` in every box, so it behaves the
+  same on Omarchy as elsewhere.
+
 ## [1.6.2] - 2026-12-06
 
 A patch release with no runtime change: `ak` behaves exactly as in 1.6.1, and
@@ -970,7 +1018,8 @@ First public release. **Interface 1.**
 Redesigned from the author's earlier coding-agents-setup-kit (wrappers,
 installers, provider writers) and profile work; see `CREDITS.md`.
 
-[Unreleased]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.6.2...HEAD
+[Unreleased]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.6.2...v1.7.0
 [1.6.2]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.5.2...v1.6.0

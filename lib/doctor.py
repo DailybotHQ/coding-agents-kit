@@ -25,6 +25,7 @@ import common
 import hooks
 import installer
 import kinds
+import omarchy
 import profiles
 from common import AkError, EXIT_USAGE
 
@@ -134,9 +135,15 @@ def collect(model, env):
                 problems.append("%s: %s is installed but does not start (%s). Fix: %s"
                                 % (cli, exe_cache[cli], broken, how))
             if status_cache[cli] == "older":
-                problems.append("%s: resolved %s reports %s, older than kit pin %s. Fix: ak update %s; "
-                                "then check this path again if another install shadows the updated CLI"
-                                % (cli, exe_cache[cli], version_cache[cli], pinned, cli))
+                manager, package = omarchy.system_package(exe_cache[cli], env)
+                if manager:
+                    problems.append("%s: resolved %s reports %s, older than kit pin %s. Fix: %s (the %s package %s "
+                                    "owns it)" % (cli, exe_cache[cli], version_cache[cli], pinned,
+                                                  omarchy.update_hint(env), manager, package or "?"))
+                else:
+                    problems.append("%s: resolved %s reports %s, older than kit pin %s. Fix: ak update %s; "
+                                    "then check this path again if another install shadows the updated CLI"
+                                    % (cli, exe_cache[cli], version_cache[cli], pinned, cli))
         if kind.key_var:
             logged_in = bool(env.get(kind.key_var)) or (
                 profiles.login_state(model, cli, "", env) if kind.key_optional else False)
@@ -241,7 +248,31 @@ def _daemons(model, env, prof, exe_cache):
     return out
 
 
-def render_text(model, report):
+def omarchy_report(model, report, env):
+    """The text-only Omarchy section (doctor --json, interface 1, is
+    unchanged): each installed CLI's real binary past an account
+    dispatcher, the package that owns it, and the account @default runs as."""
+    if not omarchy.detected(env):
+        return None
+    rows = {}
+    for cli in model.cli_names():
+        k = report["kinds"][cli]
+        if not k["installed"]:
+            continue
+        path = k["path"]
+        real = omarchy.real_executable(os.path.basename(path), env) if omarchy.is_dispatcher(path) else path
+        manager, package = omarchy.system_package(path, env)
+        row = {"dispatcher": omarchy.is_dispatcher(path), "real": real, "package": package if manager else None}
+        if cli in omarchy.ACCOUNT_CLIS and row["dispatcher"]:
+            home = omarchy.account_home(cli, env)
+            var = model.clis[cli].get("home_env")
+            row["account"] = (home or "primary (the CLI's own home)") if home is not None else None
+            row["pinned"] = bool(var and env.get(var) and env.get(var) == home)
+        rows[cli] = row
+    return {"version": omarchy.version(env), "clis": rows}
+
+
+def render_text(model, report, omarchy_info=None):
     cw = max([len(c) for c in model.cli_names()] + [8])   # the CLI column
     out = []
     w = out.append
@@ -261,8 +292,26 @@ def render_text(model, report):
             w("  %-*s %-28s %s  (%s)" % (cw, cli, k["version"] or "?", login, k["path"]))
             w("  %-*s kit pin: %s; version: %s" % (cw, "", k["pinned_version"], k["version_status"]))
         else:
-            w("  %-*s not installed — ak install %s" % (cw, cli, cli))
+            route = omarchy.install_hint(model.clis[cli]) if omarchy_info else None
+            w("  %-*s not installed — %s" % (cw, cli, ("%s (or ak install %s)" % (route, cli)) if route
+                                              else "ak install %s" % cli))
     w("")
+    if omarchy_info:
+        w("## Omarchy %s" % omarchy_info["version"])
+        for cli, row in sorted(omarchy_info["clis"].items()):
+            bits = []
+            if row["dispatcher"]:
+                bits.append("via Omarchy's account dispatcher -> %s" % (row["real"] or "?"))
+            if row["package"]:
+                bits.append("pacman package %s (omarchy update keeps it current; ak update skips it)" % row["package"])
+            else:
+                bits.append("user-managed copy (ak update can move it)")
+            w("  %-*s %s" % (cw, cli, "; ".join(bits)))
+            if row.get("account"):
+                w("  %-*s @default account: %s" % (cw, "", row["account"]))
+        w("  accounts: omarchy agent account list · switch: omarchy agent account use <cli> <account>"
+          " · AGENTKIT_OMARCHY=0 ignores Omarchy")
+        w("")
     w("## Provider kinds")
     # One line per key: the kinds it serves, so an unset key is one line, not
     # one per kind. A kind whose CLI is missing says so; --json keeps the
@@ -343,7 +392,7 @@ def main(model, args, env):
         elif report["permissions"] == "auto":
             common.warn("autonomy is on and this is not a container — agents run commands without asking; "
                         "autonomy is meant for disposable or sandboxed environments (opt out: AGENTKIT_PERMISSIONS=ask)")
-        sys.stdout.write(render_text(model, report))
+        sys.stdout.write(render_text(model, report, omarchy_report(model, report, env)))
     return 0
 
 

@@ -50,6 +50,7 @@ import time
 import common
 import installer
 import kinds
+import omarchy
 from common import AkError, EXIT_NOT_READY, EXIT_OK, EXIT_USAGE
 
 SCHEMA = "update-v1"
@@ -369,6 +370,16 @@ def update_one(model, cli_name, opts, env):
         result["note"] = "no vendor discovery for this channel; move the pin with scripts/update-pins.sh"
         return result
     before_exe = common.resolve_executable(cli, env)
+    manager, package = omarchy.system_package(before_exe, env)
+    if manager:
+        # A distribution package (Omarchy ships every agent through pacman)
+        # owns the copy PATH resolves: an install into ~/.local/bin or the
+        # npm prefix would stay shadowed, and the package manager would
+        # move it back anyway. Its updates are the system's.
+        result["status"] = "skipped"
+        result["note"] = "managed by the %s package %s: `%s` keeps it current" % (
+            manager, package or os.path.realpath(before_exe), omarchy.update_hint(env))
+        return result
     before = _resolved_version(before_exe)
     labels = {cli_name.lower(), (cli_name + "-cli").lower(), str(cli.get("executable", "")).lower()}
     labels.discard("")

@@ -469,6 +469,37 @@ def session_args(prep, head):
     return ctx.expand_list(template)
 
 
+CONTEXT_OFF = ("0", "off", "no", "false")
+
+
+def context_args(prep, cwd, rest=()):
+    """A kind's `context_file`: the working directory's own instructions
+    (AGENTS.md, else CLAUDE.md) handed to the CLI by a flag, for a CLI that
+    does not read them itself (Claude Code in bare mode). Nothing when the
+    directory has neither file, when the user passed the flag, when
+    AGENTKIT_CONTEXT_FILE is off, or when the file is larger than
+    max_bytes (a small local context would not hold it)."""
+    spec = prep.kind.data.get("context_file")
+    if not spec or prep.env.get("AGENTKIT_CONTEXT_FILE", "").strip().lower() in CONTEXT_OFF:
+        return []
+    flag = spec["flag"]
+    if any(a == flag or a.startswith(flag + "=") for a in rest):
+        return []
+    for name in spec["names"]:
+        path = os.path.join(cwd, name)
+        if not os.path.isfile(path):
+            continue
+        size = os.path.getsize(path)
+        limit = spec.get("max_bytes", 0)
+        if limit and size > limit:
+            sys.stderr.write("ak: %s is %d bytes, more than %d: not handed to %s "
+                             "(pass %s yourself to send it anyway)\n"
+                             % (name, size, limit, prep.kind.name, flag))
+            return []
+        return [flag, path]
+    return []
+
+
 def interactive_argv(prep, head):
     """The argv after the executable, in the CLI's own segment order."""
     cli = prep.kind.cli
@@ -477,7 +508,8 @@ def interactive_argv(prep, head):
     if head.session in cli.get("session", {}).get("standalone", []):
         return sess + head.rest, True
     segments = {
-        "provider": prep.ctx.expand_list(prep.kind.data.get("args", [])),
+        "provider": prep.ctx.expand_list(prep.kind.data.get("args", []))
+        + context_args(prep, os.getcwd(), head.rest),
         "session": sess,
         "auto": posture_args(cli, prep.auto, rest=head.rest),
     }

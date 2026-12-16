@@ -241,6 +241,9 @@ def extract(extractor, stdout):
             whole = json.loads(stdout)
             if isinstance(whole, dict):
                 events = [whole]
+            elif isinstance(whole, list):
+                # Qwen Code: one array of every message, the result last.
+                events = [ev for ev in whole if isinstance(ev, dict)]
         except ValueError:
             pass
         for ev in events:
@@ -423,7 +426,7 @@ def build_argv(prep, opts, cwd):
     ctx.specials.update({"prompt": opts.prompt, "cwd": cwd,
                          "seconds": ("%d" % max(1, int(opts.timeout + 0.999))) if opts.timeout else ""})
     segments = {
-        "provider": ctx.expand_list(prep.kind.data.get("args", [])),
+        "provider": ctx.expand_list(prep.kind.data.get("args", [])) + launch.context_args(prep, cwd),
         "json": list(run["json"]) if opts.fmt == "json" else [],
         "auto": launch.posture_args(cli, prep.auto, run),
         "timeout": ctx.expand_list(run.get("timeout", [])) if opts.timeout else [],
@@ -491,6 +494,14 @@ def _tokens_from(spec, stdout_text):
         return fields
     if mode == "json":
         doc = docs[0] if docs else None
+        if isinstance(doc, list):
+            # One array of messages (Qwen Code): the LAST element of the
+            # recorded type carries the usage, as for jsonl.
+            found = None
+            for d in doc:
+                if isinstance(d, dict) and d.get("type") == spec.get("event"):
+                    found = d
+            doc = found
     else:  # jsonl: the LAST event of the recorded type carries the reported usage
         event = spec.get("event")
         doc = None

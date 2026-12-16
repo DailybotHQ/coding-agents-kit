@@ -193,7 +193,7 @@ if ENTRY:
 
 if ENTRY:
     kinds_in_table = set(re.findall(r"^\| `([a-z-]+)` \|", text, re.M))
-    variants = set(re.findall(r"`([a-z]+-(?:glm|azure|xai))`", text))
+    variants = set(re.findall(r"`([a-z]+-(?:glm|azure|xai|local))`", text))
     check("the kinds table covers every kind", kinds_in_table | variants >= set(model.kind_names()),
           str(sorted(set(model.kind_names()) - kinds_in_table - variants)))
     for code in ("0", "1", "2", "3", "4", "5"):

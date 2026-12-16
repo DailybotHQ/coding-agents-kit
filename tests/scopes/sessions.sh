@@ -144,7 +144,7 @@ sys.exit(0 if sessions.liveness(doc)[0] is False else 1)' "${rec}" "${ROOT}/lib"
   # A headless ak run: listed by ak ps --all while it runs, gone when it ends; the fan-out marker never reaches the CLI.
   local runner seen_run
   printf '{"oauthAccount":{"emailAddress":"x"}}\n' > "${BOX}/home/.local/share/agentkit/profiles/claude/work/.claude.json"   # logged in, for ak run
-  ( cd "${BOX}/work" && exec env -i HOME="${BOX}/home" PATH="${BOX}/bin:${BASE_PATH}" TMPDIR="${BOX}/tmp" AGENTKIT_KEYCHAIN=off \
+  ( cd "${BOX}/work" && exec env -i HOME="${BOX}/home" PATH="${BOX}/bin:${BASE_PATH}" AGENTKIT_OS_RELEASE="${SANDBOX}/os-release.none" TMPDIR="${BOX}/tmp" AGENTKIT_KEYCHAIN=off \
       FAKE_MODE=headless FAKE_SLEEP=3 FAKE_ENV_NAMES=1 "FAKE_LOG=${BOX}/run-log" AGENTKIT_FANOUT_RUN=20260101-000000-abcd \
       bash "${ROOT}/bin/ak" run claude @work -- "hi" > "${BOX}/run-out" 2>/dev/null ) &
   runner=$!; seen_run=""; tries=0

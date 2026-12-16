@@ -23,7 +23,7 @@ scope_usage() {
   expect_eq "usage core: antigravity is a readable source now (no login in a fresh box, never n/d)" \
     "$(json_get "${doc}" '[r["status"] for r in d["rows"] if r["cli"] == "antigravity"]')" '["no_login"]'
   expect_eq "usage core: unsupported sources are listed with a reason, not hidden" \
-    "$(json_get "${doc}" 'sorted(r["cli"] for r in d["rows"] if r["status"] == "unsupported")')" '["cline", "cursor", "grok", "opencode", "pi"]'
+    "$(json_get "${doc}" 'sorted(r["cli"] for r in d["rows"] if r["status"] == "unsupported")')" '["cline", "cursor", "grok", "opencode", "pi", "qwen"]'
 
   # --- advisory token sums: observed samples only, absence is unknown ------
   mkdir -p "${BOX}/home/.local/state/agentkit/token-samples/claude@default"

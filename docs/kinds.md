@@ -1,25 +1,27 @@
 # Kinds
 
 A **kind** is what you type after `ak`: a canonical CLI (`claude`, `codex`,
-`cursor`, `opencode`, `pi`, `cline`, `grok`, `antigravity`) or a CLI routed to another API
-provider (`claude-glm`, `codex-azure`, `opencode-xai`, …). Kinds are data in
+`cursor`, `opencode`, `pi`, `cline`, `grok`, `antigravity`, `qwen`) or a CLI routed to another API
+provider (`claude-glm`, `codex-azure`, `opencode-xai`, `pi-local`, …). Kinds are data in
 [`providers.toml`](../providers.toml); `lib/kinds.py` loads, validates and
 resolves them. No CLI is named in the dispatcher's code.
 
 | Kind | Executable | Provider variants | Profile home variable |
 |---|---|---|---|
-| `claude` | `claude` | `claude-glm` | `CLAUDE_CONFIG_DIR` |
-| `codex` | `codex` | `codex-glm`, `codex-azure`, `codex-xai` | `CODEX_HOME` |
+| `claude` | `claude` | `claude-glm`, `claude-local` | `CLAUDE_CONFIG_DIR` |
+| `codex` | `codex` | `codex-glm`, `codex-azure`, `codex-xai`, `codex-local` | `CODEX_HOME` |
 | `cursor` | `agent` (Cursor CLI) | — | `HOME` (profile home) + `AGENT_CLI_CREDENTIAL_STORE=file` |
-| `opencode` | `opencode` | `opencode-glm`, `opencode-azure`, `opencode-xai` | `XDG_{CONFIG,DATA,STATE,CACHE}_HOME` |
-| `pi` | `pi` | `pi-glm`, `pi-azure`, `pi-xai` | `PI_CODING_AGENT_DIR` |
+| `opencode` | `opencode` | `opencode-glm`, `opencode-azure`, `opencode-xai`, `opencode-local` | `XDG_{CONFIG,DATA,STATE,CACHE}_HOME` |
+| `pi` | `pi` | `pi-glm`, `pi-azure`, `pi-xai`, `pi-local` | `PI_CODING_AGENT_DIR` |
 | `cline` | `cline` | `cline-azure`, `cline-xai` | `CLINE_DIR` |
 | `grok` | `grok` | (native xAI) | `GROK_HOME` |
 | `antigravity` | `agy` (Antigravity CLI) | (Google login, or a Gemini API key) | `HOME` (profile home, `isolation = "home"`) |
+| `qwen` | `qwen` (Qwen Code) | `qwen-local` | `QWEN_HOME` |
 
 Kind names equal Herdr's `--kind` values, so a kind is also what you pass to
 `herdr agent start --kind`. `antigravity` is the exception: Herdr has no
-agent kind for it yet, so it has no `herdr_kind` and no Herdr hooks.
+agent kind for it yet, so it has no `herdr_kind` and no Herdr hooks; the
+same holds for `qwen`.
 
 `isolation = "home"` (with `home_dir`, one dot-directory of HOME) is for a CLI
 that keeps its state in that directory and offers no variable to move it:
@@ -49,6 +51,7 @@ documents a `[1m]` suffix and a larger compaction window; with `ak` that is
 not on the Coding Plan yet.
 
 | Gemini API (`antigravity`) | `GEMINI_API_KEY` | `GOOGLE_GEMINI_BASE_URL` |
+| Local model server (`*-local`) | `LOCAL_LLM_API_KEY` (optional) | **required:** `LOCAL_LLM_MODEL`; `LOCAL_LLM_HOST` (`http://127.0.0.1:1234`), `LOCAL_LLM_BASE_URL`, `LOCAL_LLM_ANTHROPIC_BASE_URL`, `LOCAL_LLM_CONTEXT_WINDOW` (`32768`), `LOCAL_LLM_MAX_TOKENS` (`4096`) — see [local models](local-models.md) |
 
 `grok` and `antigravity` treat the key as optional: without one each uses
 the CLI's own login (`grok login`; for `agy`, its Google login — per profile
