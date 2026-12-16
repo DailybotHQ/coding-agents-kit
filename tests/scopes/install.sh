@@ -44,7 +44,7 @@ scope_install() {
   expect_eq "the install root is mode 700" "$(file_mode "${dest}")" 700
   out="$(box_run -- "${dest}/bin/ak" --version)"
   expect_eq "the installed ak runs" "${out}" "agentkit 1.6.2 (interface 1)"
-  ( cd "${BOX}/work" && env -i HOME="${BOX}/home" PATH="${BOX}/bin:${BASE_PATH}" "${dest}/bin/ak" doctor --json \
+  ( cd "${BOX}/work" && env -i HOME="${BOX}/home" PATH="${BOX}/bin:${BASE_PATH}" AGENTKIT_OS_RELEASE="${SANDBOX}/os-release.none" "${dest}/bin/ak" doctor --json \
       </dev/null >"${BOX}/doctor.json" 2>/dev/null )
   expect_eq "the installed ak doctor --json reports interface 1 (smoke)" "$(json_get "${BOX}/doctor.json" 'd["interface"]')" 1
   expect_eq "the env file is created mode 600" "$(file_mode "${BOX}/home/.config/agentkit/env")" 600
@@ -67,7 +67,7 @@ scope_install() {
   check "install.sh keeps profiles" test -d "${dest}/profiles/claude/work"
   check "an upgrade removes stale files of the old version" test ! -e "${dest}/lib/stale_module.py"
   expect_lacks "install.sh prints no key value" "${out}" "planted-install"
-  out="$(cd / && env -i HOME="${BOX}/home" PATH="${BOX}/bin:${BASE_PATH}" bash "${ROOT}/install.sh" --no-rc 2>&1)"; status=$?
+  out="$(cd / && env -i HOME="${BOX}/home" PATH="${BOX}/bin:${BASE_PATH}" AGENTKIT_OS_RELEASE="${SANDBOX}/os-release.none" bash "${ROOT}/install.sh" --no-rc 2>&1)"; status=$?
   expect_eq "install.sh works from another directory" "${status}" 0
 
   # --- the rc block ------------------------------------------------------------------
@@ -129,7 +129,7 @@ scope_install() {
   out="$(ak FAKE_NET_LOG="${BOX}/net.log" -- install codex)"; status=$?
   expect_eq "a tampered npm tarball is exit 1" "${status}" 1
   check "the registry tarball of the pinned version was requested" grep -qx 'CURL https://registry.npmjs.org/@openai/codex/-/codex-0.169.0.tgz' "${BOX}/net.log"
-  check "npm never ran for a tarball that failed its integrity" bash -c "! grep -q '^NPM' '${BOX}/net.log'"
+  check "npm never ran for a tarball that failed its integrity" bash -c "! grep -q '^NPM install' '${BOX}/net.log'"
   : > "${BOX}/net.log"
   out="$(ak FAKE_NET_LOG="${BOX}/net.log" FAKE_CURL_FAIL=1 -- install cursor codex)"; status=$?
   expect_eq "a failed download is exit 1" "${status}" 1

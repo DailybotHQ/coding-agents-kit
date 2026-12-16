@@ -93,7 +93,7 @@ PY
     local -a envs=()
     while [[ $# -gt 0 && "$1" != "--" ]]; do envs+=("$1"); shift; done
     [[ "${1:-}" == "--" ]] && shift
-    ( cd "${BOX}/work" && env -i HOME="${BOX}/home" PATH="${UP_PATH}:${BASE_PATH}" \
+    ( cd "${BOX}/work" && env -i HOME="${BOX}/home" PATH="${UP_PATH}:${BASE_PATH}" AGENTKIT_OS_RELEASE="${SANDBOX}/os-release.none" \
         TMPDIR="${BOX}/tmp" AGENTKIT_KEYCHAIN=off \
         FAKE_NET_DIR="${FAKE_NET_DIR}" FAKE_NET_LOG="${FAKE_NET_LOG}" FAKE_NPM_PREFIX="${FAKE_NPM_PREFIX}" \
         ${envs[@]+"${envs[@]}"} "${dest}/bin/ak" "$@" </dev/null >"${BOX}/out" 2>"${BOX}/err" )

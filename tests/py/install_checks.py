@@ -38,6 +38,10 @@ def slug(url):
 
 ART = os.path.join(SCRATCH, "artifacts")
 BIN = os.path.join(SCRATCH, "bin")
+# The suite's filtered system PATH (tests/run.sh HOSTBIN): no real agent CLI or npm.
+SYSPATH = ":" + (os.environ.get("PATH") or "/usr/bin:/bin")
+# The host's os-release never decides a check (the suite pins a neutral one).
+NEUTRAL_OS = os.environ.get("AGENTKIT_OS_RELEASE") or os.path.join(SCRATCH, "os-release.none")
 LOG = os.path.join(SCRATCH, "npm.log")
 for d in (ART, BIN):
     os.makedirs(d, exist_ok=True)
@@ -124,7 +128,7 @@ def run(cli, plat="linux-x64", allow=False):
     os.environ["HOME"] = home
     if os.path.exists(LOG):
         os.remove(LOG)
-    env = {"HOME": home, "PATH": BIN + ":/usr/bin:/bin", "XAI_API_KEY": PLANTED, "GH_TOKEN": PLANTED}
+    env = {"HOME": home, "PATH": BIN + SYSPATH, "AGENTKIT_OS_RELEASE": NEUTRAL_OS, "XAI_API_KEY": PLANTED, "GH_TOKEN": PLANTED}
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         result = installer.install_one(model, cli, env, allow_unverified=allow, plat=plat)
@@ -216,7 +220,7 @@ def run_npm_fake(mode):
     os.environ["HOME"] = home
     if os.path.exists(LOG):
         os.remove(LOG)
-    env = {"HOME": home, "PATH": bindir + ":" + BIN + ":/usr/bin:/bin", "OPENAI_API_KEY": PLANTED,
+    env = {"HOME": home, "PATH": bindir + ":" + BIN + SYSPATH, "AGENTKIT_OS_RELEASE": NEUTRAL_OS, "OPENAI_API_KEY": PLANTED,
            "GH_TOKEN": PLANTED}
     # The key also sits in this process's own environment, the one a probe
     # without an explicit env would inherit: only the key-free installer
@@ -257,7 +261,7 @@ for name in ("npm", "codex"):
     os.chmod(os.path.join(shadow_bin, name), 0o755)
 if os.path.exists(LOG):
     os.remove(LOG)
-shadow_env = {"HOME": os.path.join(SCRATCH, "home-shadow"), "PATH": shadow_bin + ":" + BIN + ":/usr/bin:/bin"}
+shadow_env = {"HOME": os.path.join(SCRATCH, "home-shadow"), "PATH": shadow_bin + ":" + BIN + SYSPATH, "AGENTKIT_OS_RELEASE": NEUTRAL_OS}
 os.makedirs(shadow_env["HOME"], exist_ok=True)
 tmp_shadow = os.path.join(SCRATCH, "tmp-shadow")
 os.makedirs(tmp_shadow, exist_ok=True)
@@ -284,7 +288,7 @@ foreign = os.path.join(home, ".local", "bin", "agent")
 with open(foreign, "w") as fh:
     fh.write("#!/bin/sh\necho another tool\n")
 os.environ["HOME"] = home
-env = {"HOME": home, "PATH": BIN + ":/usr/bin:/bin"}
+env = {"HOME": home, "PATH": BIN + SYSPATH, "AGENTKIT_OS_RELEASE": NEUTRAL_OS}
 out = io.StringIO()
 with contextlib.redirect_stdout(out):
     first = installer.install_one(model, "cursor", env, plat="linux-x64")

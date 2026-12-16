@@ -41,7 +41,7 @@ orchestrate_skill_scenarios() {
     rm -rf "${copy}"
     cp -R "${ROOT}/skills/agentkit-orchestrate" "${copy}"
     sed -e "s|${drift%%|*}|${drift##*|}|g" "${copy}/SKILL.md" > "${copy}/SKILL.md.new" && mv "${copy}/SKILL.md.new" "${copy}/SKILL.md"
-    out="$(cd "${SANDBOX}" && env -i HOME="${HOME}" PATH="${BASE_PATH}" "${AK_PY}" "${ROOT}/tests/py/orchestrate_scenarios.py" "${ROOT}" --skill-dir "${copy}" 2>&1)"
+    out="$(cd "${SANDBOX}" && env -i HOME="${HOME}" PATH="${BASE_PATH}" AGENTKIT_OS_RELEASE="${SANDBOX}/os-release.none" "${AK_PY}" "${ROOT}/tests/py/orchestrate_scenarios.py" "${ROOT}" --skill-dir "${copy}" 2>&1)"
     expect_has "orchestrate-skill scenario: a drift of the words (${drift%%|*}) fails the scenarios" "${out}" "FAIL "
   done
 }

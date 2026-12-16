@@ -6,7 +6,7 @@
 # endpoint, the fake CLIs as the agents, a throwaway git repository.
 
 fanout_git() {
-  ( cd "$1" && env -i HOME="${BOX}/home" PATH="${BASE_PATH}" GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=kit GIT_AUTHOR_EMAIL=kit@example.invalid \
+  ( cd "$1" && env -i HOME="${BOX}/home" PATH="${BASE_PATH}" AGENTKIT_OS_RELEASE="${SANDBOX}/os-release.none" GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=kit GIT_AUTHOR_EMAIL=kit@example.invalid \
       GIT_COMMITTER_NAME=kit GIT_COMMITTER_EMAIL=kit@example.invalid git "${@:2}" ) 2>/dev/null
 }
 
@@ -149,7 +149,7 @@ scope_fanout() {
   # --- ak ps --all sees the lanes of a run ------------------------------------------
   local lanes_seen fanpid
   fanout_tasks "${tasks}" claude seen
-  ( cd "${FAN_REPO}" && exec env -i HOME="${BOX}/home" PATH="${BOX}/bin:${BASE_PATH}" TMPDIR="${BOX}/tmp" AGENTKIT_KEYCHAIN=off \
+  ( cd "${FAN_REPO}" && exec env -i HOME="${BOX}/home" PATH="${BOX}/bin:${BASE_PATH}" AGENTKIT_OS_RELEASE="${SANDBOX}/os-release.none" TMPDIR="${BOX}/tmp" AGENTKIT_KEYCHAIN=off \
       AGENTKIT_PERMISSIONS=ask "${FAN_URLS[@]}" FAKE_MODE=headless FAKE_SLEEP=4 \
       bash "${ROOT}/bin/ak" fanout run --tasks "${tasks}" --json >"${BOX}/seen.json" 2>/dev/null ) &
   fanpid=$!; lanes_seen=""; tries=0
@@ -360,7 +360,7 @@ sys.exit(1)' "${ROOT}/lib"
   local pid seen tries
   fanout_tasks "${tasks}" claude slow slower
   fanout_routes 10 50 20; ak "${FAN_URLS[@]}" -- usage claude >/dev/null
-  ( cd "${FAN_REPO}" && exec env -i HOME="${BOX}/home" PATH="${BOX}/bin:${BASE_PATH}" TMPDIR="${BOX}/tmp" AGENTKIT_KEYCHAIN=off \
+  ( cd "${FAN_REPO}" && exec env -i HOME="${BOX}/home" PATH="${BOX}/bin:${BASE_PATH}" AGENTKIT_OS_RELEASE="${SANDBOX}/os-release.none" TMPDIR="${BOX}/tmp" AGENTKIT_KEYCHAIN=off \
       AGENTKIT_PERMISSIONS=ask "${FAN_URLS[@]}" FAKE_MODE=headless FAKE_SLEEP=30 "FAKE_CHILD_PID=${BOX}/grandchild.pid" \
       bash "${ROOT}/bin/ak" fanout run --tasks "${tasks}" --json >"${BOX}/cancel.json" 2>/dev/null ) &
   pid=$!; seen=0; tries=0

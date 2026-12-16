@@ -306,6 +306,18 @@ class Model(object):
             if (references_secret(kind.get("args", [])) or references_secret(kind.get("pre", []))) \
                     and not cli.get("secret_argv"):
                 bad("%s: a key on the command line is only allowed for a CLI marked secret_argv" % where)
+            context = kind.get("context_file")
+            if context is not None:
+                names = context.get("names") if isinstance(context, dict) else None
+                if (not isinstance(context, dict) or set(context) - {"flag", "names", "max_bytes"}
+                        or not isinstance(context.get("flag"), str) or not context["flag"].startswith("-")
+                        or "{" in context["flag"]
+                        or not isinstance(names, list) or not names
+                        or not all(isinstance(n, str) and n and "/" not in n and "\\" not in n and n not in (".", "..")
+                                   for n in names)
+                        or isinstance(context.get("max_bytes", 1), bool)
+                        or not isinstance(context.get("max_bytes", 1), int) or context.get("max_bytes", 1) < 1):
+                    bad("%s.context_file: { flag = \"--option\", names = [\"FILE\", …], max_bytes? }" % where)
             writer = kind.get("writer")
             if writer is not None:
                 if writer.get("type") not in WRITER_TYPES:
@@ -331,11 +343,32 @@ class Model(object):
         names its install links). Any other name is returned unchanged."""
         if name in self.kinds or name in self.clis:
             return name
+        target = self.user_aliases().get(name)
+        if target:
+            return target
         for cli_name, cli in sorted(self.clis.items()):
             commands = [cli.get("executable")] + list(cli.get("install", {}).get("links", {}))
             if name in commands and cli_name in self.kinds:
                 return cli_name
         return name
+
+    def user_aliases(self, env=None):
+        """Kind names of the user's own (AGENTKIT_KIND_ALIASES in the env
+        file: `claude-qwen=claude-local pi-qwen=pi-local`, separated by
+        spaces or commas). An alias never shadows a kind or a CLI, and must
+        name a kind; anything else is refused with the reason."""
+        raw = (env if env is not None else os.environ).get("AGENTKIT_KIND_ALIASES") or ""
+        aliases = {}
+        for item in raw.replace(",", " ").split():
+            alias, sep, target = item.partition("=")
+            if not sep or not re.fullmatch(r"[a-z][a-z0-9-]{0,40}", alias):
+                raise KindsError("AGENTKIT_KIND_ALIASES: '%s' is not <alias>=<kind>" % item)
+            if alias in self.kinds or alias in self.clis:
+                raise KindsError("AGENTKIT_KIND_ALIASES: '%s' is already a kind" % alias)
+            if target not in self.kinds:
+                raise KindsError("AGENTKIT_KIND_ALIASES: '%s' names no kind ('%s')" % (alias, target))
+            aliases[alias] = target
+        return aliases
 
     def kind(self, name):
         name = self.canonical(name)

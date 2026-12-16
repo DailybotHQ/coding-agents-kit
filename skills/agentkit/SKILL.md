@@ -49,16 +49,19 @@ git clone --branch v1.6.2 https://github.com/DailybotHQ/coding-agents-kit && ./c
 
 | Kind | CLI | Provider variants |
 | --- | --- | --- |
-| `claude` | Claude Code | `claude-glm` |
-| `codex` | Codex | `codex-glm`, `codex-azure`, `codex-xai` |
+| `claude` | Claude Code | `claude-glm`, `claude-local` |
+| `codex` | Codex | `codex-glm`, `codex-azure`, `codex-xai`, `codex-local` |
 | `cursor` | Cursor Agent (`agent`) | — |
-| `opencode` | OpenCode | `opencode-glm`, `opencode-azure`, `opencode-xai` |
-| `pi` | Pi | `pi-glm`, `pi-azure`, `pi-xai` |
+| `opencode` | OpenCode | `opencode-glm`, `opencode-azure`, `opencode-xai`, `opencode-local` |
+| `pi` | Pi | `pi-glm`, `pi-azure`, `pi-xai`, `pi-local` |
 | `cline` | Cline | `cline-azure`, `cline-xai` |
 | `grok` | Grok (native xAI) | — |
 | `antigravity` | Antigravity CLI (`agy`); a profile's own Google login on Linux and in containers, `GEMINI_API_KEY_<SUFFIX>` on macOS and Windows | — |
+| `qwen` | Qwen Code | `qwen-local` |
 
-Kind names equal Herdr's `--kind` values.
+Kind names equal Herdr's `--kind` values (`antigravity` and `qwen` have none).
+`*-local` kinds run the CLI on a model served locally (LM Studio by default,
+Ollama, llama.cpp, vLLM): `LOCAL_LLM_MODEL` names the model, no key needed.
 
 ## Launching (interactive)
 

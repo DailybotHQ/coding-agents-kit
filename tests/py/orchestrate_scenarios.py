@@ -151,7 +151,7 @@ for cli in ("claude", "codex"):
     shutil.copy2(os.path.join(ROOT, "tests", "fakes", cli), os.path.join(fakes_bin, cli))
 shutil.copy2(os.path.join(ROOT, "tests", "fakes", "_fake.sh"), os.path.join(fakes_bin, "_fake.sh"))
 
-ENV = {"HOME": home, "PATH": os.pathsep.join([os.path.join(ROOT, "bin"), fakes_bin, "/usr/bin", "/bin", "/usr/local/bin"]),
+ENV = {"HOME": home, "PATH": os.pathsep.join([os.path.join(ROOT, "bin"), fakes_bin, os.environ.get("PATH") or "/usr/bin:/bin"]),
        "AGENTKIT_KEYCHAIN": "off", "FAKE_MODE": "headless", "FAKE_LOG": fake_log,
        "AGENTKIT_USAGE_URL_ANTHROPIC_OAUTH": server.base + "/claude",
        "AGENTKIT_USAGE_URL_CHATGPT_WHAM": server.base + "/codex",

@@ -51,11 +51,11 @@ ok("providers.toml loads and validates")
 
 # --- the contract's kinds table (ECOSYSTEM_CONTRACT §2.1) ----------------
 CONTRACT = {
-    "claude": ("claude", "CLAUDE_CONFIG_DIR", ["claude-glm"]),
-    "codex": ("codex", "CODEX_HOME", ["codex-glm", "codex-azure", "codex-xai"]),
+    "claude": ("claude", "CLAUDE_CONFIG_DIR", ["claude-glm", "claude-local"]),
+    "codex": ("codex", "CODEX_HOME", ["codex-glm", "codex-azure", "codex-xai", "codex-local"]),
     "cursor": ("agent", None, []),
-    "opencode": ("opencode", None, ["opencode-glm", "opencode-azure", "opencode-xai"]),
-    "pi": ("pi", "PI_CODING_AGENT_DIR", ["pi-glm", "pi-azure", "pi-xai"]),
+    "opencode": ("opencode", None, ["opencode-glm", "opencode-azure", "opencode-xai", "opencode-local"]),
+    "pi": ("pi", "PI_CODING_AGENT_DIR", ["pi-glm", "pi-azure", "pi-xai", "pi-local"]),
     "cline": ("cline", "CLINE_DIR", ["cline-azure", "cline-xai"]),
     "grok": ("grok", "GROK_HOME", []),
 }
@@ -86,10 +86,39 @@ check("antigravity isolates profiles with a HOME of their own (.gemini)",
       model.clis["antigravity"]["isolation"] == "home" and model.clis["antigravity"]["home_dir"] == ".gemini")
 check("antigravity's key is GEMINI_API_KEY and optional (its Google login otherwise)",
       ag.key_var == "GEMINI_API_KEY" and ag.key_optional)
+# Qwen Code is outside the Herdr contract too: QWEN_HOME per profile; its
+# local variant routes through the OpenAI-compatible variables.
+for name in ("qwen", "qwen-local"):
+    expected_kinds.add(name)
+    qk = model.kind(name)
+    check("kind %s runs qwen" % name, qk.executable == "qwen" and qk.cli_name == "qwen", qk.executable)
+check("qwen isolates profiles with QWEN_HOME", model.clis["qwen"].get("home_env") == "QWEN_HOME")
+# The local provider: never a key requirement, always a named model.
+for name in ("claude-local", "codex-local", "opencode-local", "pi-local", "qwen-local"):
+    lk = model.kind(name)
+    check("%s: the key is optional (local servers ignore it)" % name, lk.key_optional)
+    check("%s: LOCAL_LLM_MODEL is required" % name, kinds.missing_requirements(lk, {}) == ["LOCAL_LLM_MODEL"]
+          and kinds.missing_requirements(lk, {"LOCAL_LLM_MODEL": "m"}) == [])
+lctx = kinds.Context(model.kind("claude-local"), {"LOCAL_LLM_MODEL": "qwen/x"}, SCRATCH)
+check("local defaults to LM Studio's address", lctx.expand("{openai_base}") == "http://127.0.0.1:1234/v1"
+      and lctx.expand("{anthropic_base}") == "http://127.0.0.1:1234")
+octx = kinds.Context(model.kind("claude-local"), {"LOCAL_LLM_MODEL": "llama", "LOCAL_LLM_HOST": "http://127.0.0.1:11434"},
+                     SCRATCH)
+check("LOCAL_LLM_HOST moves every base URL (Ollama)", octx.expand("{openai_base}") == "http://127.0.0.1:11434/v1"
+      and octx.expand("{anthropic_base}") == "http://127.0.0.1:11434")
+check("LOCAL_LLM_BASE_URL overrides the OpenAI base alone",
+      kinds.Context(model.kind("pi-local"), {"LOCAL_LLM_BASE_URL": "http://h:8000/v1"}, SCRATCH)
+      .expand("{openai_base}") == "http://h:8000/v1")
+senv, _ = kinds.provider_env(model.kind("codex-local"),
+                             kinds.Context(model.kind("codex-local"), {"LOCAL_LLM_MODEL": "m"}, SCRATCH,
+                                           allow_secret=True), True)
+check("an unset local key becomes a placeholder (Codex refuses an empty env_key)",
+      senv.get("LOCAL_LLM_API_KEY") == "local", str(sorted(senv)))
 check("the model has exactly the contract's kinds", set(model.kind_names()) == expected_kinds,
       str(sorted(set(model.kind_names()) ^ expected_kinds)))
 
-PROVIDER_KEYS = {"glm": "ZAI_CODING_API_KEY", "azure": "AZURE_OPENAI_API_KEY", "xai": "XAI_API_KEY"}
+PROVIDER_KEYS = {"glm": "ZAI_CODING_API_KEY", "azure": "AZURE_OPENAI_API_KEY", "xai": "XAI_API_KEY",
+                 "local": "LOCAL_LLM_API_KEY"}
 for name in model.kind_names():
     suffix = name.split("-", 1)[1] if "-" in name else None
     if suffix:
@@ -308,7 +337,7 @@ for dirpath, _dirs, files in os.walk(home):
         with open(os.path.join(dirpath, f), "rb") as h:
             if PLANTED.encode() in h.read():
                 leaks.append(f)
-check("all 10 provider writers run against a sandbox home", len(written) == 10 and all(os.path.exists(x) for x in written),
+check("all 13 provider writers run against a sandbox home", len(written) == 13 and all(os.path.exists(x) for x in written),
       str(written))
 check("no writer persisted the planted key value", not leaks, str(leaks))
 check("writers target each CLI's own default home",

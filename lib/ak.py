@@ -115,6 +115,11 @@ def main(argv):
             raise AkError("usage: ak --skill [setup | orchestrate]")
         return print_skill(rest[0] if rest else "")
     model = kinds.load()
+    # On Omarchy, @default is the subscription account Omarchy selected
+    # (what a plain `claude` / `codex` runs as), for every command alike.
+    import omarchy
+    if omarchy.pin_default_homes(model, env):
+        os.environ.update(env)
     if first == "run":
         import run
         return run.main(model, rest, env)

@@ -56,7 +56,7 @@ failover_attempts() {
 }
 
 failover_git() {
-  ( cd "$1" && env -i HOME="${BOX}/home" PATH="${BASE_PATH}" GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=kit GIT_AUTHOR_EMAIL=kit@example.invalid \
+  ( cd "$1" && env -i HOME="${BOX}/home" PATH="${BASE_PATH}" AGENTKIT_OS_RELEASE="${SANDBOX}/os-release.none" GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=kit GIT_AUTHOR_EMAIL=kit@example.invalid \
       GIT_COMMITTER_NAME=kit GIT_COMMITTER_EMAIL=kit@example.invalid git "${@:2}" ) >/dev/null 2>&1
 }
 
@@ -201,7 +201,7 @@ run_failover() {
   expect_eq "run owner: ... and after a failover, on both accounts" "$(failover_attempts)|$(ak -- lease ls)" \
     '[["@a", 1, "account spent"], ["@b", 0, null]]|no active lease'
   failover_prime 10 50
-  ( cd "${repo}" && exec env -i HOME="${BOX}/home" PATH="${BOX}/bin:${BASE_PATH}" TMPDIR="${BOX}/tmp" AGENTKIT_KEYCHAIN=off \
+  ( cd "${repo}" && exec env -i HOME="${BOX}/home" PATH="${BOX}/bin:${BASE_PATH}" AGENTKIT_OS_RELEASE="${SANDBOX}/os-release.none" TMPDIR="${BOX}/tmp" AGENTKIT_KEYCHAIN=off \
       AGENTKIT_PERMISSIONS=ask "${FO_URL}" FAKE_MODE=headless FAKE_SLEEP=20 \
       bash "${ROOT}/bin/ak" run claude --pick --owner test:lead --output-format json -- "do it" >"${BOX}/out" 2>/dev/null ) &
   pid=$!; lease_seen=""; tries=0
@@ -341,7 +341,7 @@ scope_run() {
   expect_eq "the prompt is one argument (words after -- joined)" "$(logged_argv)" '-p|fix the quoted "bug"|--permission-mode|default'
   rm -f "${BOX}/log"
   printf 'from stdin\nsecond line' > "${BOX}/prompt.txt"
-  ( cd "${BOX}/work" && env -i HOME="${BOX}/home" PATH="${BOX}/bin:${BASE_PATH}" TMPDIR="${BOX}/tmp" FAKE_LOG="${BOX}/log" \
+  ( cd "${BOX}/work" && env -i HOME="${BOX}/home" PATH="${BOX}/bin:${BASE_PATH}" AGENTKIT_OS_RELEASE="${SANDBOX}/os-release.none" TMPDIR="${BOX}/tmp" FAKE_LOG="${BOX}/log" \
       bash "${ROOT}/bin/ak" run pi --ask -- - <"${BOX}/prompt.txt" >/dev/null 2>&1 )
   expect_eq "-- - reads the prompt from stdin" "$(logged_argv)" "-p|from stdin"
 
@@ -482,7 +482,7 @@ for cli in ("claude", "codex"):
   if [[ -n "${child}" ]] && ! kill -0 "${child}" 2>/dev/null; then pass "timeout kills the CLI's children too"; else fail "a grandchild survived the timeout (pid ${child})"; fi
   local t0 t1
   t0="$(date +%s)"
-  ( cd "${BOX}/work" && exec env -i HOME="${BOX}/home" PATH="${BOX}/bin:${BASE_PATH}" TMPDIR="${BOX}/tmp" FAKE_SLEEP=30 \
+  ( cd "${BOX}/work" && exec env -i HOME="${BOX}/home" PATH="${BOX}/bin:${BASE_PATH}" AGENTKIT_OS_RELEASE="${SANDBOX}/os-release.none" TMPDIR="${BOX}/tmp" FAKE_SLEEP=30 \
       FAKE_CHILD_PID="${BOX}/child2.pid" bash "${ROOT}/bin/ak" run grok --output-format json -- x \
       </dev/null >"${BOX}/out" 2>"${BOX}/err" ) &
   pid=$!

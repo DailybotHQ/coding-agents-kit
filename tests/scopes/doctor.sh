@@ -43,7 +43,7 @@ scope_doctor() {
   expect_eq "doctor reports interface 1" "$(json_get "${doc}" 'd["interface"]')" 1
   expect_eq "doctor reports the kit version" "$(json_get "${doc}" 'd["version"]')" "1.6.2"
   expect_eq "doctor reports this OS" "$(json_get "${doc}" 'd["os"] in ("macos", "linux")')" true
-  expect_eq "doctor lists all 20 kinds" "$(json_get "${doc}" 'len(d["kinds"])')" 20
+  expect_eq "doctor lists all 26 kinds" "$(json_get "${doc}" 'len(d["kinds"])')" 26
   expect_eq "doctor sees the installed CLIs" "$(json_get "${doc}" 'all(v["installed"] for v in d["kinds"].values())')" true
   expect_eq "doctor reads each CLI's version" "$(json_get "${doc}" 'd["kinds"]["codex"]["version"]')" "codex 0.0.0-fake"
   expect_eq "doctor compares the resolved CLI with its kit pin" "$(json_get "${doc}" 'd["kinds"]["codex"]["version_status"]')" older

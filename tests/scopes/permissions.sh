@@ -18,7 +18,7 @@ scope_permissions() {
   local out row k flag got status
   box_new permissions
   box_env_file ZAI_CODING_API_KEY=fake-zai XAI_API_KEY=fake-xai AZURE_OPENAI_API_KEY=fake-azure \
-    AZURE_OPENAI_RESOURCE=res AZURE_OPENAI_MODEL_DAILY=dep
+    AZURE_OPENAI_RESOURCE=res AZURE_OPENAI_MODEL_DAILY=dep LOCAL_LLM_MODEL=local-model
   # kind | the CLI's own autonomy flag (providers.toml, contract §2.1)
   local -a table=(
     "claude|--dangerously-skip-permissions" "claude-glm|--dangerously-skip-permissions"
@@ -29,6 +29,9 @@ scope_permissions() {
     "pi|--approve" "pi-glm|--approve" "pi-azure|--approve" "pi-xai|--approve"
     "cline|--yolo" "cline-azure|--yolo" "cline-xai|--yolo"
     "grok|--always-approve"
+    "qwen|--yolo" "qwen-local|--yolo"
+    "claude-local|--dangerously-skip-permissions" "codex-local|--dangerously-bypass-approvals-and-sandbox"
+    "opencode-local|--auto" "pi-local|--approve"
   )
   for row in "${table[@]}"; do
     k="${row%%|*}"; flag="${row#*|}"
@@ -91,7 +94,7 @@ scope_permissions() {
   expect_eq "an inherited ask outranks the env file in the python core (the Windows path)" "$(argv_of "${out}")" "--permission-mode|default"
   out="$(ak -- claude)"
   expect_eq "AGENTKIT_PERMISSIONS=auto in the env file alone is autonomy" "$(argv_of "${out}")" "--dangerously-skip-permissions"
-  box_env_file ZAI_CODING_API_KEY=fake-zai
+  box_env_file ZAI_CODING_API_KEY=fake-zai LOCAL_LLM_MODEL=local-model
 
   # The opt-out is inherited by what the agent starts; autonomy is not exported.
   out="$(ak AGENTKIT_PERMISSIONS=ask -- claude)"
@@ -118,7 +121,7 @@ import sys; sys.path.insert(0, sys.argv[1] + "/lib"); import kinds
 m = kinds.load()
 want = {"claude": ["--dangerously-skip-permissions"], "codex": ["--dangerously-bypass-approvals-and-sandbox"],
         "cursor": ["--force"], "opencode": ["--auto"], "pi": ["--approve"], "cline": ["--yolo"], "grok": ["--always-approve"],
-        "antigravity": ["--dangerously-skip-permissions"]}
+        "antigravity": ["--dangerously-skip-permissions"], "qwen": ["--yolo"]}
 assert {c: m.clis[c]["auto"] for c in m.clis} == want' "${ROOT}"
 
   # --- ask is forced, not assumed (an account whose own settings default to
@@ -128,6 +131,7 @@ assert {c: m.clis[c]["auto"] for c in m.clis} == want' "${ROOT}"
     "claude|--permission-mode|default" "claude-glm|--permission-mode|default"
     "codex|--ask-for-approval|on-request|--sandbox|workspace-write" "codex-glm|-p|glm|--ask-for-approval|on-request|--sandbox|workspace-write"
     "cursor|" "opencode|" "pi|" "cline|" "grok|--permission-mode|default" "antigravity|"
+    "qwen|--approval-mode|default" "qwen-local|--auth-type|openai|-m|local-model|--approval-mode|default"
   )
   for row in "${asktable[@]}"; do
     k="${row%%|*}"; flag="${row#*|}"
@@ -172,6 +176,8 @@ assert {c: m.clis[c]["auto"] for c in m.clis} == want' "${ROOT}"
     "claude|--permission-prompt-tool|mcp__x__approve" "claude|--permission-prompts|host"
     "grok|--allow|Bash(*)" "grok|--allowedTools|Bash(*)" "grok|--allowed-tools=Bash(*)"
     "codex|-c|sandbox_workspace_write.network_access=true" "codex|-c|sandbox_permissions=[\"disk-full-read-access\"]"
+    "qwen|--yolo" "qwen|-y" "qwen|--approval-mode|yolo" "qwen|--approval-mode=auto-edit" "qwen|--approval-mode|auto"
+    "qwen|--allowed-tools|run_shell_command" "qwen|-dy" "qwen-local|--yolo"
   )
   local -a extra
   for row in "${undo[@]}"; do
@@ -197,6 +203,7 @@ assert {c: m.clis[c]["auto"] for c in m.clis} == want' "${ROOT}"
     "codex|-pazure" "codex|danger-full-access" "codex|explain|--approve-for-me-docs" "codex|--|--yolo"
     "cursor|-w" "pi|-na" "pi|explain" "claude|-p|x"
     "claude|--permission-mode|dontAsk" "claude|--disallowedTools|Bash" "claude|--permission-prompts|none" "codex|-s=read-only" "antigravity|-mode|plan" "claude|x|--|--dangerously-skip-permissions"
+    "qwen|--approval-mode|plan" "qwen|--approval-mode=default" "qwen|-m|qwen3-coder" "qwen|-p|--yolo"
   )
   for row in "${allowed[@]}"; do
     k="${row%%|*}"; IFS='|' read -r -a extra <<<"${row#*|}"

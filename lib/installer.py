@@ -37,6 +37,7 @@ import tempfile
 
 import common
 import kinds as kinds_mod
+import omarchy
 from common import AkError, EXIT_USAGE
 
 NODE_HINTS = {
@@ -301,6 +302,20 @@ def npm_start_problem(cli, env):
     return "`%s --version` exits %d%s" % (exe, status, (": " + err) if err else ""), exe
 
 
+def npm_prefix_problem(env):
+    """Why `npm install -g` cannot write its global prefix (a system Node,
+    such as Arch's or Omarchy's, has /usr as its prefix), or None."""
+    prefix_bin = npm_prefix_bin(env)
+    root = _npm_root(prefix_bin)
+    if not root or common.os_name() == "windows":
+        return None
+    modules = os.path.join(root, "lib", "node_modules")
+    target = modules if os.path.isdir(modules) else root
+    if os.access(target, os.W_OK) and (not os.path.isdir(prefix_bin) or os.access(prefix_bin, os.W_OK)):
+        return None
+    return "npm's global prefix (%s) is not writable by you" % root
+
+
 def _install_npm(cli_name, inst, tmpdir, env, allow_unverified, cli=None):
     npm = common.which("npm", env)
     if not npm:
@@ -313,6 +328,15 @@ def _install_npm(cli_name, inst, tmpdir, env, allow_unverified, cli=None):
         print("%s: download failed: %s" % (cli_name, url))
         return False
     if not _verify(cli_name, tgz, inst.get("integrity"), integrity_of, allow_unverified, inst):
+        return False
+    # npm runs only after the tarball is verified, its prefix probe too.
+    problem = npm_prefix_problem(env)
+    if problem:
+        # Refused before `npm install`: never sudo, never a half install.
+        route = omarchy.install_hint(cli or {}) if omarchy.detected(env) else None
+        print("%s: %s — %s" % (cli_name, problem,
+                               ("install it the Omarchy way: %s" % route) if route else
+                               "point npm at a user prefix first (npm config set prefix ~/.local), then retry"))
         return False
     # --include=optional: a CLI that ships its native binary as a platform
     # optional dependency (Codex) does not start without it, whatever an
@@ -360,6 +384,11 @@ def install_one(model, cli_name, env, allow_unverified=False, plat=None):
         return True
     inst = cli["install"]
     plat = plat or platform_key()
+    route = omarchy.install_hint(cli) if omarchy.detected(env) else None
+    if route:
+        # Omarchy's own package is the native route: curated, and kept
+        # current by `omarchy update`. ak's verified install still works.
+        print("%s: on Omarchy, `%s` installs the system package (kept current by omarchy update)" % (cli_name, route))
     print("%s: installing %s — %s" % (cli_name, inst["version"], plan_line(model, cli_name, plat)))
     tmpdir = tempfile.mkdtemp(prefix="agentkit-install-")
     try:
@@ -401,8 +430,9 @@ def main(model, args, env):
         print("%-9s %-10s %s" % ("CLI", "STATE", "HOW (ak install <cli> | ak install --all)"))
         for cli_name in model.cli_names():
             exe = common.resolve_executable(model.clis[cli_name], env)
+            route = omarchy.install_hint(model.clis[cli_name]) if omarchy.detected(env) else None
             print("%-9s %-10s %s" % (cli_name, "installed" if exe else "missing",
-                                     exe if exe else plan_line(model, cli_name)))
+                                     exe if exe else (route + "   (Omarchy)" if route else plan_line(model, cli_name))))
         return 0
     failed = [c for c in clis if not install_one(model, c, env, allow_unverified)]
     if failed:

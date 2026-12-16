@@ -123,7 +123,7 @@ class Sandbox(object):
         self.log = []
 
     def env(self):
-        path = os.pathsep.join([self.bin] + self.extra_path + ["/usr/bin", "/bin"])
+        path = os.pathsep.join([self.bin] + self.extra_path + [os.environ.get("PATH") or "/usr/bin:/bin"])
         return {"HOME": self.home, "PATH": path, "FAKE_GIT_TAG": TAG, "FAKE_GIT_URL": REPO_URL, "FAKE_GIT_SRC": ROOT,
                 "ZAI_CODING_API_KEY": PLANTED, "LC_ALL": "C"}
 

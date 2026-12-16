@@ -1,6 +1,6 @@
 # shellcheck shell=sh
 # Shared body of every fake CLI in tests/fakes/. Sourced by the per-CLI entry
-# points (claude, codex, agent, opencode, pi, cline, grok, agy); never run directly.
+# points (claude, codex, agent, opencode, pi, cline, grok, agy, qwen); never run directly.
 #
 # A fake never talks to a network and never reads a credential. It reports
 # what it received so the suite can assert the exact argv and environment:
@@ -15,6 +15,7 @@
 #   FAKE_IS_ERROR=1    the JSON output reports an error
 #   FAKE_USAGE=i,o,cr,cw   claude/agent JSON result carries this usage object
 #   FAKE_CODEX_USAGE=<json> codex's turn.completed usage object
+#   FAKE_QWEN_USAGE=<json>  qwen's result usage object
 #   FAKE_EXIT=<n>      exit status (default 0)
 #   FAKE_SLEEP=<s>     sleep before answering (timeouts, cancellation)
 #   FAKE_WRITE=<file>  append a line to <file> (relative to the working
@@ -59,14 +60,15 @@ fake_record() {
   fi
   for var in HOME CLAUDE_CONFIG_DIR CODEX_HOME AGENT_CLI_CREDENTIAL_STORE CURSOR_CONFIG_DIR \
       XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME PI_CODING_AGENT_DIR \
-      CLINE_DIR GROK_HOME ANTHROPIC_BASE_URL API_TIMEOUT_MS ANTHROPIC_DEFAULT_OPUS_MODEL \
+      CLINE_DIR GROK_HOME QWEN_HOME ANTHROPIC_BASE_URL ANTHROPIC_MODEL API_TIMEOUT_MS ANTHROPIC_DEFAULT_OPUS_MODEL \
+      OPENAI_BASE_URL OPENAI_MODEL CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_CODE_MAX_CONTEXT_TOKENS CLAUDE_CODE_SIMPLE \
       ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL AGENTKIT_ACTIVE_PROFILE AGENTKIT_ACTIVE_ACCOUNT AGENTKIT_STATE_DIR \
       AGENTKIT_PERMISSIONS; do
     eval "val=\${${var}:-}"
     echo "${var}=${val}"
   done
   for var in ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN ZAI_CODING_API_KEY ZHIPU_API_KEY ZAI_API_KEY XAI_API_KEY \
-      AZURE_OPENAI_API_KEY GEMINI_API_KEY; do
+      AZURE_OPENAI_API_KEY GEMINI_API_KEY LOCAL_LLM_API_KEY OPENAI_API_KEY; do
     eval "val=\${${var}:-}"
     if [ "${FAKE_SHOW_SECRETS:-}" = 1 ]; then
       echo "${var}=${val}"
@@ -106,7 +108,7 @@ if [ -n "${FAKE_WRITE:-}" ]; then
 fi
 
 if [ -n "${FAKE_FAIL_FOR:-}" ]; then
-  case "${CLAUDE_CONFIG_DIR:-}|${CODEX_HOME:-}|${GROK_HOME:-}|${CLINE_DIR:-}|${PI_CODING_AGENT_DIR:-}|${XDG_CONFIG_HOME:-}" in
+  case "${CLAUDE_CONFIG_DIR:-}|${CODEX_HOME:-}|${GROK_HOME:-}|${QWEN_HOME:-}|${CLINE_DIR:-}|${PI_CODING_AGENT_DIR:-}|${XDG_CONFIG_HOME:-}" in
     *"${FAKE_FAIL_FOR}"*) exit "${FAKE_FAIL_EXIT:-1}" ;;
   esac
 fi
@@ -184,6 +186,19 @@ if [ "${FAKE_MODE:-}" = headless ]; then
       if fake_has --json "$@"; then
         printf '{"type":"say","say":"text","text":"working"}\n'
         printf '{"type":"say","say":"completion_result","text":"%s"}\n' "${text}"
+      else
+        printf '%s\n' "${FAKE_RESULT:-fake answer}"
+      fi
+      ;;
+    qwen)
+      if fake_has json "$@"; then
+        # Qwen Code: one JSON array of every message, the result last.
+        q_usage='{"input_tokens":1,"output_tokens":1,"total_tokens":2}'
+        [ -n "${FAKE_QWEN_USAGE:-}" ] && q_usage="${FAKE_QWEN_USAGE}"
+        printf '[{"type":"system","subtype":"init","session_id":"fake-session"},'
+        printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]}},' "${text}"
+        printf '{"type":"result","subtype":"%s","is_error":%s,"result":"%s","session_id":"fake-session","usage":%s}]\n' \
+          "$([ "${err}" = true ] && echo error_during_execution || echo success)" "${err}" "${text}" "${q_usage}"
       else
         printf '%s\n' "${FAKE_RESULT:-fake answer}"
       fi

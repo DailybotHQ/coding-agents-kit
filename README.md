@@ -69,6 +69,7 @@ grammar** over all of them, so people, scripts and other agents drive any CLI
 | [Cline](https://docs.cline.bot) | `cline` | `cline` | yes — its own `CLINE_DIR` | through the provider key |
 | [Grok](https://x.ai/cli) | `grok` | `grok` | yes — its own `GROK_HOME` | connected only (per-session usage) |
 | [Antigravity CLI](https://antigravity.google/docs/cli) | `agy` | `antigravity` | yes — its own home (one Google login each on Linux and in containers) | Gemini and Claude/GPT, 5-hour and weekly |
+| [Qwen Code](https://github.com/QwenLM/qwen-code) | `qwen` | `qwen` | yes — its own `QWEN_HOME` | through the provider key |
 
 `ak install <kind>` installs each one from its vendor, **pinned to an exact
 version and verified** (sha256 or npm integrity). Kinds are data in
@@ -84,6 +85,7 @@ The same CLIs, routed to another model provider with one key per account:
 | Azure OpenAI / Microsoft Foundry | `AZURE_OPENAI_API_KEY[_SUFFIX]` | `codex-azure`, `opencode-azure`, `pi-azure`, `cline-azure` | in the Azure portal |
 | xAI | `XAI_API_KEY[_SUFFIX]` | `codex-xai`, `opencode-xai`, `pi-xai`, `cline-xai`, `grok` | needs a management key |
 | Gemini API | `GEMINI_API_KEY[_SUFFIX]` | `antigravity` | in Google AI Studio |
+| A local model server (LM Studio, Ollama, llama.cpp, vLLM) | none needed; `LOCAL_LLM_MODEL` names the model | `claude-local`, `codex-local`, `opencode-local`, `pi-local`, `qwen-local` | your hardware ([local models](docs/local-models.md)) |
 
 ### What you get
 
@@ -272,6 +274,8 @@ the threat model is [docs/SECURITY.md](docs/SECURITY.md).
 - [`ak ps`](docs/ps.md) — the sessions that are running: account, posture, Herdr pane and capacity of each ([schema](docs/schema/sessions-v1.json))
 - [`ak doctor` and `ak env`](docs/doctor.md) — interface 1 outputs ([schema](docs/schema/doctor-v1.json))
 - [Install, `ak install`, aliases](docs/install.md)
+- [Local models](docs/local-models.md) — every agent on LM Studio, Ollama, llama.cpp or vLLM (`claude-local`, `codex-local`, `pi-local`, …)
+- [Omarchy](docs/omarchy.md) — Omarchy's packages and accounts: install and update routes, `@default` as the selected account
 - [Threat model](docs/SECURITY.md) · [Testing](docs/TESTING_GUIDE.md) · [Changelog](CHANGELOG.md)
 - For agents: `ak --skill` prints the bundled skill (`ak --skill setup`, `ak --skill orchestrate` the others);
   install lines in [Skills for agents](#skills-for-agents).

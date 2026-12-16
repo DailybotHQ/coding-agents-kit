@@ -112,6 +112,8 @@ keychain_profile = true
 timeout_s = 10
 
 [clis.claude.install]
+# Omarchy packages it: `omarchy install ai cli claude` (pacman, kept current by omarchy update).
+omarchy = "claude"
 # Native binary. sha256: the vendor's release manifest
 # (downloads.claude.ai/claude-code-releases/2.1.325/manifest.json).
 channel = "binary"
@@ -205,6 +207,8 @@ files = ["home:auth.json"]
 timeout_s = 10
 
 [clis.codex.install]
+# Omarchy packages it: `omarchy install ai cli codex` (pacman, kept current by omarchy update).
+omarchy = "codex"
 # integrity: the npm registry's dist.integrity for this version.
 channel = "npm"
 package = "@openai/codex"
@@ -287,6 +291,8 @@ unsupported = "usage is only available through the Cursor web session; not read 
 short = "web session only"
 
 [clis.cursor.install]
+# Omarchy packages it: `omarchy install ai cli cursor-agent` (pacman, kept current by omarchy update).
+omarchy = "cursor-agent"
 # The versioned package the vendor's installer downloads. The vendor
 # publishes no checksum: the sha256 values were recorded when this pin was
 # taken (trust on first use; the linux values match an independent pin).
@@ -337,6 +343,8 @@ env = []
 definitive = false
 
 [clis.opencode.install]
+# Omarchy packages it: `omarchy install ai cli opencode` (pacman, kept current by omarchy update).
+omarchy = "opencode"
 channel = "npm"
 package = "opencode-ai"
 version = "1.18.31"
@@ -478,6 +486,8 @@ unsupported = "grok reports usage per session only (grok usage <session>); no ac
 short = "per-session only"
 
 [clis.grok.install]
+# Omarchy packages it: `omarchy install ai cli grok` (pacman, kept current by omarchy update).
+omarchy = "grok"
 # The versioned binary the vendor's installer downloads. The vendor
 # publishes no checksum: the sha256 values were recorded when this pin was
 # taken (trust on first use; the linux values match an independent pin).
@@ -552,6 +562,8 @@ keychain_opaque = "the macOS Keychain login is in a format ak does not read; a p
 timeout_s = 15
 
 [clis.antigravity.install]
+# Omarchy packages it: `omarchy install ai cli agy` (pacman, kept current by omarchy update).
+omarchy = "agy"
 # The tarball the vendor's installer downloads (its per-platform manifest at
 # antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/).
 # The manifest publishes sha512; each download was checked against it and
@@ -565,11 +577,95 @@ strip = 0
 into = "~/.local/share/antigravity-cli/versions/{version}"
 links = { agy = "antigravity" }
 
+
+[clis.qwen]
+name = "Qwen Code"
+executable = "qwen"
+isolation = "env"
+# QWEN_HOME replaces ~/.qwen as the global directory (settings, sessions,
+# memory), so a profile is one directory like Claude's.
+home_env = "QWEN_HOME"
+auto = ["--yolo"]
+# Under the opt-out the explicit ask mode is forced; `plan` is stricter and
+# allowed. `auto` (a classifier approving actions) and `auto-edit` are looser
+# and refused, as are the routes that pre-approve tools.
+ask = ["--approval-mode", "default"]
+ask_conflicts = ["--yolo", "-y", "--allowed-tools"]
+ask_values = { "--approval-mode" = ["default", "plan"] }
+ask_clusters = true
+ask_value_opts = ["-m", "-p", "-i", "-s", "-o", "-r", "-e"]
+interactive = ["{provider}", "{session}", "{auto}"]
+model_flag = "-m"
+docs = "https://github.com/QwenLM/qwen-code"
+
+[clis.qwen.roots]
+home = { default = "{QWEN_HOME:-~/.qwen}", profile = "{dir}" }
+
+[clis.qwen.session]
+continue = ["--continue"]
+resume = ["--resume", "{id}"]
+pick = ["--resume"]
+
+[clis.qwen.run]
+# A positional prompt is one-shot too, but `-p` keeps a prompt that starts
+# with "-" from being read as an option.
+argv = ["{provider}", "{json}", "{auto}", "-p", "{prompt}"]
+json = ["--output-format", "json"]
+result = "json-result"
+[clis.qwen.run.tokens]
+# `-o json` prints one JSON array of every message; the last `result`
+# message carries the run's usage (Claude's field names).
+mode = "json"
+event = "result"
+input = "usage.input_tokens"
+output = "usage.output_tokens"
+cache_read = "usage.cache_read_input_tokens"
+total = "usage.total_tokens"
+
+[clis.qwen.login]
+# Qwen OAuth is retired: a login is a provider chosen in settings.json
+# (security.auth.selectedType) or a key in the environment.
+files = ["home:settings.json"]
+marker = "selectedType"
+env = ["OPENAI_API_KEY", "DASHSCOPE_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"]
+definitive = false
+
+[clis.qwen.install]
+# Omarchy packages it: `omarchy install ai cli qwen` (pacman, kept current by omarchy update).
+omarchy = "qwen"
+channel = "npm"
+package = "@qwen-code/qwen-code"
+version = "0.29.10"
+integrity = "sha512-b7/t4Sc4fyNnCcZLp1gxcSGD2RVpQa9u0uiuw2IVmFCX2uTPzNKccyZEgyZeBOwfKnsOPFjSyNEvZtt4mWhWFQ=="
+[clis.qwen.install.latest]
+kind = "npm"
+
 # ----------------------------------------------------------- providers
 # key: the secret variable; a named profile reads <key>_<SUFFIX> instead.
 # companions: non-secret variables that follow the same suffix rule when set
 # (unset ones keep the default profile's value). require: variables that
 # must be set ("A|B" = one of them). vars: values the kinds' templates use.
+
+[providers.local]
+# A model served on this machine (or the LAN) by anything that speaks the
+# OpenAI and/or Anthropic wire protocols: LM Studio (the default address),
+# Ollama (LOCAL_LLM_HOST=http://127.0.0.1:11434), llama.cpp's llama-server,
+# vLLM. The model is never assumed: LOCAL_LLM_MODEL names it (the id the
+# server lists at <host>/v1/models). The key is optional — local servers
+# usually ignore it — and a placeholder is sent when it is unset.
+name = "Local model server (LM Studio, Ollama, llama.cpp, vLLM)"
+key = "LOCAL_LLM_API_KEY"
+companions = ["LOCAL_LLM_HOST", "LOCAL_LLM_BASE_URL", "LOCAL_LLM_ANTHROPIC_BASE_URL", "LOCAL_LLM_MODEL",
+              "LOCAL_LLM_CONTEXT_WINDOW", "LOCAL_LLM_MAX_TOKENS"]
+require = ["LOCAL_LLM_MODEL"]
+
+[providers.local.vars]
+host = "{LOCAL_LLM_HOST:-http://127.0.0.1:1234}"
+openai_base = "{LOCAL_LLM_BASE_URL:-{host}/v1}"
+anthropic_base = "{LOCAL_LLM_ANTHROPIC_BASE_URL:-{host}}"
+model = "{LOCAL_LLM_MODEL}"
+context_window = "{LOCAL_LLM_CONTEXT_WINDOW:-32768}"
+max_tokens = "{LOCAL_LLM_MAX_TOKENS:-4096}"
 
 [providers.zai]
 name = "Z.AI GLM Coding Plan"
@@ -759,3 +855,84 @@ key_optional = true
 # settings.json; without it the key must not be named there, or agy refuses
 # to start. The writer keeps that one field in step and nothing else.
 writer = { type = "antigravity", file = "home:settings.json" }
+
+[kinds.qwen]
+cli = "qwen"
+
+# ------------------------------------------- local model server (providers.local)
+# Every kind sends a placeholder key when LOCAL_LLM_API_KEY is unset: Codex,
+# OpenCode and Pi refuse a provider whose key variable is empty, and local
+# servers ignore its value.
+
+[kinds.claude-local]
+cli = "claude"
+provider = "local"
+key_optional = true
+# Bare mode reads no CLAUDE.md: ak hands Claude Code the working directory's
+# AGENTS.md (else CLAUDE.md) itself, when it fits a small local context.
+# AGENTKIT_CONTEXT_FILE=off leaves it out.
+context_file = { flag = "--append-system-prompt-file", names = ["AGENTS.md", "CLAUDE.md"], max_bytes = 24576 }
+
+[kinds.claude-local.env]
+ANTHROPIC_BASE_URL = "{anthropic_base}"
+ANTHROPIC_AUTH_TOKEN = "{key:-local}"
+# Bare mode (`claude --bare`) needs an API key; a local server ignores it.
+ANTHROPIC_API_KEY = "{key:-local}"
+ANTHROPIC_MODEL = "{model}"
+ANTHROPIC_DEFAULT_OPUS_MODEL = "{model}"
+ANTHROPIC_DEFAULT_SONNET_MODEL = "{model}"
+ANTHROPIC_DEFAULT_HAIKU_MODEL = "{model}"
+CLAUDE_CODE_SUBAGENT_MODEL = "{model}"
+# Local generation is slow: a long timeout, the served context as the
+# window (so it compacts inside it), and no traffic beyond the server.
+API_TIMEOUT_MS = "{LOCAL_LLM_API_TIMEOUT_MS:-3000000}"
+CLAUDE_CODE_MAX_CONTEXT_TOKENS = "{context_window}"
+CLAUDE_CODE_MAX_OUTPUT_TOKENS = "{max_tokens}"
+CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"
+# Bare mode: a minimal system prompt and the Bash, Read and Edit tools, none
+# of your MCP servers, plugins or skills. A full setup sends tens of
+# thousands of tokens per request, more than a local context holds.
+CLAUDE_CODE_SIMPLE = "1"
+# Only the Messages API a compatible server implements.
+CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS = "1"
+
+[kinds.codex-local]
+cli = "codex"
+provider = "local"
+key_optional = true
+args = ["-p", "local"]
+writer = { type = "codex", file = "home:local.config.toml", provider_id = "local", name = "Local model server", base_url = "{openai_base}", model = "{model}" }
+
+[kinds.codex-local.env]
+LOCAL_LLM_API_KEY = "{key:-local}"
+
+[kinds.opencode-local]
+cli = "opencode"
+provider = "local"
+key_optional = true
+args = ["-m", "local-llm/{model}"]
+writer = { type = "opencode", file = "{OPENCODE_CONFIG:-{root.config}/opencode.json}", provider_id = "local-llm", npm = "@ai-sdk/openai-compatible", base_url = "{openai_base}", models = ["{model}"] }
+
+[kinds.opencode-local.env]
+LOCAL_LLM_API_KEY = "{key:-local}"
+
+[kinds.pi-local]
+cli = "pi"
+provider = "local"
+key_optional = true
+args = ["--provider", "local-llm", "--model", "{model}"]
+writer = { type = "pi", file = "home:models.json", provider_id = "local-llm", base_url = "{openai_base}", context_window = "{context_window}", max_tokens = "{max_tokens}", reasoning_effort = true, models = ["{model}"] }
+
+[kinds.pi-local.env]
+LOCAL_LLM_API_KEY = "{key:-local}"
+
+[kinds.qwen-local]
+cli = "qwen"
+provider = "local"
+key_optional = true
+args = ["--auth-type", "openai", "-m", "{model}"]
+
+[kinds.qwen-local.env]
+OPENAI_API_KEY = "{key:-local}"
+OPENAI_BASE_URL = "{openai_base}"
+OPENAI_MODEL = "{model}"
