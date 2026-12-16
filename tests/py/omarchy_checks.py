@@ -48,7 +48,7 @@ check("its version is the BUILD_ID", omarchy.version(OM) == "4.6.1", omarchy.ver
 check("AGENTKIT_OMARCHY=0 turns detection off", not omarchy.detected(dict(OM, AGENTKIT_OMARCHY="0")))
 check("a missing os-release is not Omarchy", not omarchy.detected({"AGENTKIT_OS_RELEASE": SCRATCH + "/none"}))
 check("a dispatcher path is recognised",
-      omarchy.is_dispatcher("/home/u/.local/state/omarchy/agent-accounts/bin/claude")
+      omarchy.is_dispatcher(SCRATCH + "/.local/state/omarchy/agent-accounts/bin/claude")
       and not omarchy.is_dispatcher("/usr/bin/claude"))
 
 # --- a pacman-owned CLI ------------------------------------------------------
@@ -69,8 +69,8 @@ try:
     check("pacman is asked with -Qqo", probes and probes[-1][:2] == ["/usr/bin/pacman", "-Qqo"], str(probes))
     omarchy.os.path.realpath = lambda p: "/usr/local/bin/claude"
     check("/usr/local is the user's, never a package", omarchy.system_package("/usr/local/bin/claude", OM) == (None, None))
-    omarchy.os.path.realpath = lambda p: "/home/u/.local/bin/claude"
-    check("a home install is the user's", omarchy.system_package("/home/u/.local/bin/claude", OM) == (None, None))
+    omarchy.os.path.realpath = lambda p: SCRATCH + "/.local/bin/claude"
+    check("a home install is the user's", omarchy.system_package(SCRATCH + "/.local/bin/claude", OM) == (None, None))
 finally:
     omarchy.os.path.realpath, common.which, common._probe, common.os_name = saved
 
