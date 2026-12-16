@@ -483,7 +483,7 @@ def context_args(prep, cwd, rest=()):
     if not spec or prep.env.get("AGENTKIT_CONTEXT_FILE", "").strip().lower() in CONTEXT_OFF:
         return []
     flag = spec["flag"]
-    if flag in rest:
+    if any(a == flag or a.startswith(flag + "=") for a in rest):
         return []
     for name in spec["names"]:
         path = os.path.join(cwd, name)

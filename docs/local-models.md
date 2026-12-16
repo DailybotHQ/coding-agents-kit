@@ -94,8 +94,8 @@ name aliases in `~/.config/agentkit/env`; every command (`ak <kind>`,
 AGENTKIT_KIND_ALIASES="claude-qwen=claude-local codex-qwen=codex-local pi-qwen=pi-local opencode-qwen=opencode-local qwen-qwen=qwen-local"
 ```
 
-An alias never shadows a kind or a CLI, and must name a kind: anything else
-is refused with the reason.
+An alias never shadows a kind, a CLI or a CLI's command (`agy`), and must
+name a kind: anything else is refused with the reason, as a usage error.
 
 ## Shell shortcuts
 

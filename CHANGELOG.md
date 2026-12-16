@@ -49,8 +49,9 @@ server (LM Studio, Ollama, llama.cpp, vLLM). Interface stays **1**.
 ### Changed
 
 - `ak update` skips a CLI owned by a distribution package (a copy under
-  `/usr`), naming the package and `omarchy update` on Omarchy, instead of
-  installing a copy the system one shadows.
+  `/usr` that pacman names an owner for), naming the package and
+  `omarchy update` on Omarchy, instead of installing a copy the system one
+  shadows.
 - `ak install` refuses an npm-channel install when npm's global prefix is not
   writable (a system Node, such as Arch's or Omarchy's `/usr`) before
   `npm install` runs, and names the Omarchy package or a user prefix instead.

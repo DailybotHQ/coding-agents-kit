@@ -42,6 +42,8 @@ scope_local() {
   out="$(ak -- claude-local -- --append-system-prompt-file other.md)"
   expect_eq "the user's own flag wins" "$(printf '%s\n' "${out}" | grep -c '^ARG=--append-system-prompt-file$')" 1
   expect_lacks "and the AGENTS.md is not added" "${out}" "ARG=${BOX}/work/AGENTS.md"
+  out="$(ak -- claude-local -- --append-system-prompt-file=other.md)"
+  expect_lacks "the --flag=value spelling wins too" "${out}" "ARG=${BOX}/work/AGENTS.md"
   out="$(ak AGENTKIT_CONTEXT_FILE=off -- claude-local)"
   expect_lacks "AGENTKIT_CONTEXT_FILE=off leaves it out" "${out}" "append-system-prompt-file"
   out="$(ak -- claude)"
@@ -131,6 +133,11 @@ scope_local() {
   expect_has "an alias must name a kind" "$(cat "${BOX}/err")" "names no kind"
   ak_split -- claude; status=$?
   expect_eq "a kind's own name never reads the aliases" "${status}" 0
+  ak_split FAKE_MODE=headless -- run x-y --output-format json -- "x"; status=$?
+  expect_eq "a bad alias is a usage error (2), not a kit bug" "${status}" 2
+  box_env_file LOCAL_LLM_MODEL=m "AGENTKIT_KIND_ALIASES=agy=claude-local"
+  ak_split -- x-y; status=$?
+  expect_has "an alias never takes a CLI's command (agy)" "$(cat "${BOX}/err")" "already a kind"
 
   # --- ak run over Qwen's JSON array --------------------------------------
   box_env_file LOCAL_LLM_MODEL=m

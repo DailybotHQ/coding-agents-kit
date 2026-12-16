@@ -67,6 +67,12 @@ try:
     got = omarchy.system_package("/usr/bin/claude", OM)
     check("a copy under /usr is the pacman package that owns it", got == ("pacman", "claude-code"), str(got))
     check("pacman is asked with -Qqo", probes and probes[-1][:2] == ["/usr/bin/pacman", "-Qqo"], str(probes))
+    omarchy.os.path.realpath = lambda p: "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"
+    common._probe = lambda argv, timeout=5: ""
+    check("a /usr copy no package owns (root npm -g) is the user's",
+          omarchy.system_package("/usr/bin/claude", OM) == (None, None))
+    common.which = lambda name, env=None: None
+    check("without pacman, a /usr copy is the user's", omarchy.system_package("/usr/bin/claude", OM) == (None, None))
     omarchy.os.path.realpath = lambda p: "/usr/local/bin/claude"
     check("/usr/local is the user's, never a package", omarchy.system_package("/usr/local/bin/claude", OM) == (None, None))
     omarchy.os.path.realpath = lambda p: SCRATCH + "/.local/bin/claude"

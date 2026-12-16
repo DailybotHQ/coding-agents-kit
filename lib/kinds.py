@@ -15,6 +15,8 @@ import os
 import re
 import sys
 
+import common
+
 try:  # python >= 3.11
     import tomllib as _toml
 except ImportError:  # pragma: no cover - exercised on 3.9/3.10
@@ -355,18 +357,23 @@ class Model(object):
     def user_aliases(self, env=None):
         """Kind names of the user's own (AGENTKIT_KIND_ALIASES in the env
         file: `claude-qwen=claude-local pi-qwen=pi-local`, separated by
-        spaces or commas). An alias never shadows a kind or a CLI, and must
-        name a kind; anything else is refused with the reason."""
+        spaces or commas). An alias never shadows a kind, a CLI or a CLI's
+        command (`agy`, `agent`), and must name a kind; anything else is
+        refused with the reason, as a usage error."""
         raw = (env if env is not None else os.environ).get("AGENTKIT_KIND_ALIASES") or ""
+        commands = set()
+        for cli in self.clis.values():
+            commands.add(cli.get("executable"))
+            commands.update(cli.get("install", {}).get("links", {}))
         aliases = {}
         for item in raw.replace(",", " ").split():
             alias, sep, target = item.partition("=")
             if not sep or not re.fullmatch(r"[a-z][a-z0-9-]{0,40}", alias):
-                raise KindsError("AGENTKIT_KIND_ALIASES: '%s' is not <alias>=<kind>" % item)
-            if alias in self.kinds or alias in self.clis:
-                raise KindsError("AGENTKIT_KIND_ALIASES: '%s' is already a kind" % alias)
+                raise common.AkError("AGENTKIT_KIND_ALIASES: '%s' is not <alias>=<kind>" % item)
+            if alias in self.kinds or alias in self.clis or alias in commands:
+                raise common.AkError("AGENTKIT_KIND_ALIASES: '%s' is already a kind" % alias)
             if target not in self.kinds:
-                raise KindsError("AGENTKIT_KIND_ALIASES: '%s' names no kind ('%s')" % (alias, target))
+                raise common.AkError("AGENTKIT_KIND_ALIASES: '%s' names no kind ('%s')" % (alias, target))
             aliases[alias] = target
         return aliases
 

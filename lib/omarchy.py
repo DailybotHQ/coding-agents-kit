@@ -15,8 +15,8 @@ account chosen with `omarchy agent account use`. Without this module:
 
 Everything here is read-only and cheap: no Python starts in a dispatcher, the
 account is read through Omarchy's own `omarchy-agent-account-home` (the
-command its dispatchers run), and the pacman query runs only on the
-`install`/`update` paths. AGENTKIT_OMARCHY=0 turns it all off.
+command its dispatchers run), and the pacman query runs only for a CLI
+copy under /usr (`install`, `update`, and `doctor`'s per-CLI report). AGENTKIT_OMARCHY=0 turns it all off.
 AGENTKIT_OS_RELEASE names another os-release file (tests).
 """
 
@@ -76,8 +76,8 @@ def real_executable(name, env):
 def system_package(exe, env):
     """The distribution package that owns `exe` (past a dispatcher), as
     (manager, package); (None, None) for a user-managed copy. Only a copy
-    under /usr (not /usr/local) is a system package: pacman names it, and
-    any other manager is reported as "system"."""
+    under /usr (not /usr/local) that pacman names an owner for is a system
+    package: a root `npm i -g` under /usr/lib/node_modules is the user's."""
     if not exe or common.os_name() != "linux":
         return None, None
     if is_dispatcher(exe):
@@ -92,7 +92,7 @@ def system_package(exe, env):
         out = common._probe([pacman, "-Qqo", real], timeout=10).strip()
         if out and "\n" not in out and " " not in out:
             return "pacman", out
-    return "system", None
+    return None, None
 
 
 def update_hint(env):
