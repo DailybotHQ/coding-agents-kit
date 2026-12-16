@@ -13,6 +13,11 @@ permission posture changes.
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-16
+
+A minor release: Omarchy support, Qwen Code, and kinds for a local model
+server (LM Studio, Ollama, llama.cpp, vLLM). Interface stays **1**.
+
 ### Added
 
 - **Qwen Code** (`ak qwen`): profiles through `QWEN_HOME`, `--yolo` as its
@@ -1012,7 +1017,8 @@ First public release. **Interface 1.**
 Redesigned from the author's earlier coding-agents-setup-kit (wrappers,
 installers, provider writers) and profile work; see `CREDITS.md`.
 
-[Unreleased]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.6.2...HEAD
+[Unreleased]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.6.2...v1.7.0
 [1.6.2]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.5.2...v1.6.0
