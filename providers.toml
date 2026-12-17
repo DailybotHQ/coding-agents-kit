@@ -665,7 +665,7 @@ openai_base = "{LOCAL_LLM_BASE_URL:-{host}/v1}"
 anthropic_base = "{LOCAL_LLM_ANTHROPIC_BASE_URL:-{host}}"
 model = "{LOCAL_LLM_MODEL}"
 context_window = "{LOCAL_LLM_CONTEXT_WINDOW:-32768}"
-max_tokens = "{LOCAL_LLM_MAX_TOKENS:-4096}"
+max_tokens = "{LOCAL_LLM_MAX_TOKENS:-8192}"
 
 [providers.zai]
 name = "Z.AI GLM Coding Plan"
