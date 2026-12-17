@@ -25,6 +25,7 @@ scope_local() {
   expect_line "claude-local runs Claude Code bare" "${out}" "CLAUDE_CODE_SIMPLE=1"
   expect_line "claude-local: a placeholder token when no key is set" "${out}" "ANTHROPIC_AUTH_TOKEN=(set)"
   expect_line "claude-local: the served context is the window" "${out}" "CLAUDE_CODE_MAX_CONTEXT_TOKENS=32768"
+  expect_line "claude-local: room for a thinking model's reply by default" "${out}" "CLAUDE_CODE_MAX_OUTPUT_TOKENS=8192"
   out="$(ak LOCAL_LLM_HOST=http://127.0.0.1:11434 -- claude-local)"
   expect_line "LOCAL_LLM_HOST moves claude-local (Ollama)" "${out}" "ANTHROPIC_BASE_URL=http://127.0.0.1:11434"
   out="$(ak LOCAL_LLM_CONTEXT_WINDOW=65536 -- claude-local)"
@@ -90,11 +91,14 @@ scope_local() {
   mkdir -p "${root}/.pi/agent"
   printf '{"providers":{"lmstudio-local":{"baseUrl":"http://127.0.0.1:1234/v1","models":[{"id":"mine"}]}}}\n' \
     > "${root}/.pi/agent/models.json"
-  out="$(ak LOCAL_LLM_CONTEXT_WINDOW=65536 LOCAL_LLM_MAX_TOKENS=8192 -- pi-local)"
+  out="$(ak LOCAL_LLM_CONTEXT_WINDOW=65536 LOCAL_LLM_MAX_TOKENS=12288 -- pi-local)"
   expect_eq "pi-local argv" "$(grammar_argv "${out}")" "--provider|local-llm|--model|qwen/qwen4-35b-a3b"
   out="$(json_get "${root}/.pi/agent/models.json" '[sorted(d["providers"]), d["providers"]["local-llm"]["models"][0]["contextWindow"], d["providers"]["local-llm"]["models"][0]["maxTokens"], d["providers"]["local-llm"]["apiKey"], d["providers"]["lmstudio-local"]["models"][0]["id"]]')"
   expect_eq "pi-local: merged beside the user's provider, sized from the variables, key by name" "${out}" \
-    '[["lmstudio-local", "local-llm"], 65536, 8192, "$LOCAL_LLM_API_KEY", "mine"]'
+    '[["lmstudio-local", "local-llm"], 65536, 12288, "$LOCAL_LLM_API_KEY", "mine"]'
+  out="$(ak -- pi-local)"
+  expect_eq "pi-local: without the variables, a 32768 window and room for a thinking model's reply" \
+    "$(json_get "${root}/.pi/agent/models.json" '[d["providers"]["local-llm"]["models"][0]["contextWindow"], d["providers"]["local-llm"]["models"][0]["maxTokens"]]')" '[32768, 8192]'
   ak_split LOCAL_LLM_CONTEXT_WINDOW=lots -- pi-local; status=$?
   check "a context window that is not a number is refused" test "${status}" -ne 0
 

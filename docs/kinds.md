@@ -51,7 +51,7 @@ documents a `[1m]` suffix and a larger compaction window; with `ak` that is
 not on the Coding Plan yet.
 
 | Gemini API (`antigravity`) | `GEMINI_API_KEY` | `GOOGLE_GEMINI_BASE_URL` |
-| Local model server (`*-local`) | `LOCAL_LLM_API_KEY` (optional) | **required:** `LOCAL_LLM_MODEL`; `LOCAL_LLM_HOST` (`http://127.0.0.1:1234`), `LOCAL_LLM_BASE_URL`, `LOCAL_LLM_ANTHROPIC_BASE_URL`, `LOCAL_LLM_CONTEXT_WINDOW` (`32768`), `LOCAL_LLM_MAX_TOKENS` (`4096`) — see [local models](local-models.md) |
+| Local model server (`*-local`) | `LOCAL_LLM_API_KEY` (optional) | **required:** `LOCAL_LLM_MODEL`; `LOCAL_LLM_HOST` (`http://127.0.0.1:1234`), `LOCAL_LLM_BASE_URL`, `LOCAL_LLM_ANTHROPIC_BASE_URL`, `LOCAL_LLM_CONTEXT_WINDOW` (`32768`), `LOCAL_LLM_MAX_TOKENS` (`8192`) — see [local models](local-models.md) |
 
 `grok` and `antigravity` treat the key as optional: without one each uses
 the CLI's own login (`grok login`; for `agy`, its Google login — per profile

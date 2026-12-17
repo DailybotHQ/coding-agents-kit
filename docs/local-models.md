@@ -36,13 +36,16 @@ LOCAL_LLM_MODEL=qwen/qwen4-35b-a3b
 | `LOCAL_LLM_BASE_URL` | `<host>/v1` | the OpenAI-compatible base, when it is not `<host>/v1` |
 | `LOCAL_LLM_ANTHROPIC_BASE_URL` | `<host>` | the Anthropic-compatible base (Claude Code appends `/v1/messages`) |
 | `LOCAL_LLM_CONTEXT_WINDOW` | `32768` | the context the server loaded: Pi's window and Claude Code's (`CLAUDE_CODE_MAX_CONTEXT_TOKENS`), so both compact inside it |
-| `LOCAL_LLM_MAX_TOKENS` | `4096` | the output limit Pi and Claude Code request |
+| `LOCAL_LLM_MAX_TOKENS` | `8192` | the output limit Pi and Claude Code request; a thinking model spends part of it on reasoning, so a lower value cuts replies short ("response was truncated") |
 | `LOCAL_LLM_API_KEY` | (a placeholder) | only when the server checks a key |
 | `LOCAL_LLM_API_TIMEOUT_MS` | `3000000` | Claude Code's request timeout (local generation is slow) |
 
 Set `LOCAL_LLM_CONTEXT_WINDOW` to the context length the server actually
 loaded (`lms ps --json` for LM Studio): a larger value makes the agent send
-prompts the server truncates or refuses.
+prompts the server truncates or refuses. The reply's room comes out of the
+same window, so a larger `LOCAL_LLM_MAX_TOKENS` leaves less for the prompt
+and the agent compacts sooner: raise the window with it when the server can
+load more.
 
 Like every provider variable, each follows the profile suffix rule: a
 profile `@ollama` reads `LOCAL_LLM_HOST_OLLAMA` and `LOCAL_LLM_MODEL_OLLAMA`,

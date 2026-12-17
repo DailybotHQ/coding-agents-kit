@@ -13,6 +13,23 @@ permission posture changes.
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-17
+
+A patch release: a larger output limit for local models, and the vendored
+skills follow the ecosystem's releases. Interface stays **1**.
+
+### Changed
+
+- The local model kinds request up to 8192 output tokens by default
+  (`LOCAL_LLM_MAX_TOKENS`, was 4096). A thinking model spends part of that
+  limit on reasoning, so 4096 cut ordinary replies short ("response was
+  truncated") on a model such as Qwen4 35B A3B.
+- Vendored the DeepWorkPlan pack 8.1.7 (a plan is never reported done while
+  its Final Review is owed; gate evidence is bound to the declared check),
+  herdr-peers 2.4.3 (the autopilot's prompts claim no approval
+  they do not hold) and ai-diff-reviewer 3.4.5, each verified against its
+  release checksums.
+
 ## [1.7.0] - 2026-12-16
 
 A minor release: Omarchy support, Qwen Code, and kinds for a local model
@@ -1018,7 +1035,8 @@ First public release. **Interface 1.**
 Redesigned from the author's earlier coding-agents-setup-kit (wrappers,
 installers, provider writers) and profile work; see `CREDITS.md`.
 
-[Unreleased]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.6.2...v1.7.0
 [1.6.2]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.6.0...v1.6.1
