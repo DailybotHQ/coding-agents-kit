@@ -9,14 +9,14 @@ Two pieces work together:
   machine. It observes and renders; it never installs, repairs or decides, and it never writes anything except an
   explicit `--out FILE`.
 
-Neither replaces the two commands you can always type yourself (`git clone --branch v1.7.1 …` and `install.sh`, see
+Neither replaces the two commands you can always type yourself (`git clone --branch v1.8.0 …` and `install.sh`, see
 [install](install.md)). They exist so an agent can do the same thing safely, repeatably and on a machine you are not
 sitting at.
 
 ## Use the skill
 
 ```bash
-npx --yes skills add DailybotHQ/coding-agents-kit@v1.7.1 --skill agentkit-setup
+npx --yes skills add DailybotHQ/coding-agents-kit@v1.8.0 --skill agentkit-setup
 ```
 
 or let the kit print it: `ak --skill setup`. Then ask your agent, for example: *"set up coding-agents-kit on this
@@ -24,7 +24,7 @@ machine with a Claude and a Codex account"* or *"write a Dockerfile that runs th
 The skill starts from a clone of the pinned tag, so it works before `ak` exists:
 
 ```bash
-git clone --branch v1.7.1 https://github.com/DailybotHQ/coding-agents-kit
+git clone --branch v1.8.0 https://github.com/DailybotHQ/coding-agents-kit
 python3 coding-agents-kit/lib/ak.py setup probe --json
 ```
 
@@ -100,6 +100,13 @@ CI runs the bash-free checks and a probe/verify smoke natively on Windows, and b
 
 Unverified here: running every flow on a real Windows or macOS machine, a read-only root filesystem, a rootless or
 proxy-only network. They are listed as checks for you in the repository's verification notes rather than claimed.
+
+## Images and audio
+
+Nothing more to install for images: `ak media check` lists the accounts that
+can generate. Audio needs the Sound plugin in each Codex profile, which the
+person adds ([media](media.md#which-account-ak-media-check)), and formats other
+than `.png` and `.wav` need `ffmpeg` on the machine or in the image.
 
 ## Troubleshooting
 

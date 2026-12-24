@@ -18,7 +18,7 @@ FAKES="${TESTS}/fakes"
 export FAKES  # read by the scopes in tests/scopes/
 
 # Order matters only for readability of the report.
-ALL_SCOPES="harness lint kinds dispatch profiles permissions doctor usage usage-providers pick pick-kinds capacity lease setup setup-skill orchestrate-skill run fanout install update omarchy local aliases skill hooks restore sessions security contract hygiene oss"
+ALL_SCOPES="harness lint kinds dispatch profiles permissions doctor usage usage-providers pick pick-kinds capacity lease setup setup-skill orchestrate-skill run media fanout install update omarchy local aliases skill hooks restore sessions security contract hygiene oss"
 KNOWN_SCOPES="${ALL_SCOPES} live setup-docker-live harness-selftest"
 
 PASSES=0
@@ -67,7 +67,7 @@ ln -s "${ROOT}/tests/fakes-host/security" "${SYSBIN}/security"
 # so hiding a fake really means "not installed".
 HOSTBIN="${SANDBOX}/hostbin"
 mkdir -p "${HOSTBIN}"
-HIDDEN_NAMES=" claude codex agent cursor-agent opencode pi cline grok agy antigravity qwen npm npx "
+HIDDEN_NAMES=" claude codex agent cursor-agent opencode pi cline grok agy antigravity qwen npm npx ffmpeg ffprobe "
 for dir in /usr/bin /bin /usr/sbin /sbin; do
   [[ -d "${dir}" ]] || continue
   for entry in "${dir}"/*; do

@@ -130,7 +130,7 @@ scope_dispatch() {
 
   # The verbs around launching.
   out="$(ak -- --version)"
-  expect_eq "ak --version" "${out}" "agentkit 1.7.1 (interface 1)"
+  expect_eq "ak --version" "${out}" "agentkit 1.8.0 (interface 1)"
   out="$(ak)"; status=$?
   expect_eq "ak with no arguments lists the kinds" "${status}:$(grep -c '^claude-glm ' <<<"${out}")" "0:1"
   expect_has "ak with no arguments shows what is installed" "${out}" "${BOX}/bin/claude"
@@ -184,10 +184,10 @@ scope_dispatch() {
 
   # The model policy (lib/models.py) on interactive launches.
   py_checks models_checks.py
-  box_new models claude grok
+  box_new models claude cline
   box_posture ask
   local policy="${BOX}/models.toml" out status
-  printf '[claude]\ndefault = "sonnet"\ndeny = ["haiku"]\n[claude.classes]\nreasoning = "opus"\nexecution = "sonnet"\n[grok]\nfloor = "4.5"\ndefault = "grok-4.6"\n' > "${policy}"
+  printf '[claude]\ndefault = "sonnet"\ndeny = ["haiku"]\n[claude.classes]\nreasoning = "opus"\nexecution = "sonnet"\n[cline]\nfloor = "4.5"\ndefault = "grok-4.6"\n' > "${policy}"
   out="$(ak AGENTKIT_MODELS="${policy}" -- claude --class reasoning)"
   expect_eq "models: ak claude --class reasoning launches the class's model" "$(grammar_argv "${out}")" "--model|opus"
   out="$(ak AGENTKIT_MODELS="${policy}" -- claude)"
@@ -197,8 +197,8 @@ scope_dispatch() {
   out="$(ak AGENTKIT_MODELS="${policy}" -- claude --model haiku)"; status=$?
   expect_eq "models: a denied model is refused (exit 2) and the CLI never starts" "${status}:$(printf '%s' "${out}" | grep -c '^CLI=')" "2:0"
   expect_has "models: ... naming the policy" "${out}" "denied by the model policy for claude"
-  out="$(ak AGENTKIT_MODELS="${policy}" -- grok)"; status=$?
-  expect_eq "models: a grok policy is refused while ak knows no grok model flag; the CLI never starts" \
+  out="$(ak AGENTKIT_MODELS="${policy}" -- cline)"; status=$?
+  expect_eq "models: a cline policy is refused while ak knows no cline model flag; the CLI never starts" \
     "${status}:$(printf '%s' "${out}" | grep -c '^CLI=')" "2:0"
   out="$(ak AGENTKIT_MODELS="${policy}" -- claude --class thinking)"; status=$?
   expect_eq "models: an unknown class is a usage error" "${status}" 2

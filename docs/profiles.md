@@ -370,6 +370,19 @@ launches are recorded (`ak run` is not); the record keeps the 200 most
 recent directories in the kit's state directory (`launches.json`, mode 0600)
 and holds no key and no session id.
 
+## Plugins, MCP servers and skills per profile
+
+A profile starts without any of `@default`'s. Add what an account needs from
+inside it, with the CLI's own commands:
+
+```bash
+ak profiles run claude @work -- claude mcp list
+ak profiles run codex @work -- codex mcp list
+```
+
+Audio generation is one of these: the Sound plugin is added once per Codex
+profile ([which account can generate](media.md#which-account-ak-media-check)).
+
 ## Limits
 
 - Whether running several subscriptions of one provider at once is allowed

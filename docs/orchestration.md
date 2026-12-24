@@ -14,6 +14,9 @@ move to another when the first is spent) and fans a list of tasks out over
 worktrees and accounts ([`ak fanout`](fanout.md)). The lead — you, or an
 agent you asked — still decides what to split, what passes and what merges.
 
+For a single request to another agent, a follow-up in its session, or an image
+or sound, start with [Agents asking agents for work](agents.md).
+
 ## The loop
 
 1. **Inventory, once per batch.** One `ak usage --json` (or the
@@ -140,6 +143,10 @@ Then `herdr agent start <name> --kind claude --pane <id>`, or simply type
 so on stderr). With herdr-peers, the lead sends each lane one ask and gets
 one reply (depth 1, at most 4 lanes at once). See [Profiles → Herdr](profiles.md#herdr)
 for the state hooks.
+
+An open Codex lane can also be asked for an image: `ak media brief` writes the
+request and `ak media verify` checks the file
+([media](media.md#asking-a-codex-agent-that-is-already-open)).
 
 ## Deep Work Plans
 

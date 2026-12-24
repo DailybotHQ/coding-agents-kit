@@ -1,16 +1,17 @@
-"""Checks for a bundled skill (skills/agentkit/, skills/agentkit-setup/ or
-skills/agentkit-orchestrate/): frontmatter, marketplace rules, and that every
-`ak` command line it teaches is valid grammar. The three skills are held to
+"""Checks for a bundled skill (skills/agentkit/, skills/agentkit-setup/,
+skills/agentkit-orchestrate/ or skills/agentkit-media/): frontmatter, marketplace rules, and that every
+`ak` command line it teaches is valid grammar. The four skills are held to
 the same bar; the checks that only make sense for one of them are conditional
 on its name.
 
-usage: python3 skill_checks.py <kit-root> [agentkit | agentkit-setup | agentkit-orchestrate]
+usage: python3 skill_checks.py <kit-root> [agentkit | agentkit-setup | agentkit-orchestrate | agentkit-media]
 """
 
 import json
 import os
 import re
 import sys
+import tempfile
 
 ROOT = sys.argv[1]
 sys.path.insert(0, os.path.join(ROOT, "lib"))
@@ -21,12 +22,13 @@ import kinds  # noqa: E402
 SKILL = sys.argv[2] if len(sys.argv) > 2 else "agentkit"
 SETUP = SKILL == "agentkit-setup"
 ORCH = SKILL == "agentkit-orchestrate"
-ENTRY = not SETUP and not ORCH
+MEDIA = SKILL == "agentkit-media"
+ENTRY = not SETUP and not ORCH and not MEDIA
 SKILL_DIR = os.path.join(ROOT, "skills", SKILL)
 PATH = os.path.join(SKILL_DIR, "SKILL.md")
 
 
-PREFIX = "setup-skill: " if SETUP else ("orchestrate-skill form: " if ORCH else "")
+PREFIX = "setup-skill: " if SETUP else ("orchestrate-skill form: " if ORCH else ("media-skill: " if MEDIA else ""))
 
 
 def ok(name):
@@ -61,7 +63,7 @@ if m:
         fm[key.strip()] = value.strip()
 check("name is %s (the directory name)" % SKILL, fm.get("name") == SKILL == os.path.basename(os.path.dirname(PATH)))
 desc = fm.get("description", "")
-check("description is one line starting with a verb", desc and desc.split()[0].strip(",.") in ("Launch", "Install", "Run", "Use"))
+check("description is one line starting with a verb", desc and desc.split()[0].strip(",.") in ("Launch", "Install", "Run", "Use", "Generate"))
 check("description is at most 1024 characters", 0 < len(desc) <= 1024, str(len(desc)))
 check("description says when to use it", "Use when" in desc)
 check("version is quoted SemVer equal to the kit's", fm.get("version") == '"%s"' % common.VERSION, fm.get("version", ""))
@@ -105,7 +107,7 @@ if ORCH:
 
 # --- every taught `ak` command is valid grammar --------------------------------
 verbs = {"run", "env", "doctor", "usage", "pick", "capacity", "lease", "setup", "profiles", "alias", "install", "--skill", "--version",
-         "--help", "fanout", "ps", "last"}
+         "--help", "fanout", "ps", "last", "image", "audio", "media"}
 commands = []
 # A fence with any info string opens a block; only bash, sh and bare blocks hold commands (a closing fence of a
 # ```text block must never be taken for an opening one).
@@ -175,7 +177,7 @@ for rel, body in [("SKILL.md", text)] + sorted(ref_texts.items()):
 check("every relative link in SKILL.md and its references resolves", not link_bad, str(link_bad))
 
 if ENTRY:
-    for ref in ("references/accounts.md", "references/usage.md"):
+    for ref in ("references/accounts.md", "references/headless.md", "references/usage.md"):
         check("skill references: %s exists and is linked from SKILL.md" % ref,
               ref in ref_texts and "](%s)" % ref in text)
     usage_ref = ref_texts.get("references/usage.md", "")
@@ -300,3 +302,91 @@ if ORCH:
     check("ak fanout clean --discard is the user's decision", "only on the user's word" in text and "without the user's word" in text)
     check("no autonomy flag is spelled in the skill (E006)",
           not re.search(r"--dangerously|--yolo|bypass-?permissions\b(?! acknowledgement)|--full-auto", text))
+
+if ENTRY:
+    import shlex
+    import run as headless  # noqa: E402
+
+    # Every `ak run` line of the headless guides parses, and passes what --with refuses for its CLI.
+    os.chdir(tempfile.mkdtemp())
+    for name in ("task.md", "review.md"):
+        with open(name, "w") as h:
+            h.write("a task")
+    with open("screen.png", "w") as h:
+        h.write("x")
+    guides = {"references/headless.md": ref_texts["references/headless.md"]}
+    for doc in ("docs/headless.md", "docs/agents.md", "docs/run.md"):
+        with open(os.path.join(ROOT, doc)) as h:
+            guides[doc] = h.read()
+    seen, wrong = 0, []
+    for doc, body in guides.items():
+        found = [ln for block in re.findall(r"```bash\n(.*?)```", body, re.S) for ln in block.splitlines()]
+        found += [m for m in re.findall(r"`(ak run [a-z]+ [^`]*-- [^`]*)`", body)]
+        for line in found:
+            at = line.find("ak run ")
+            if at < 0 or "$id" in line or "…" in line:
+                continue
+            line = re.split(r"\)$| \| python3|      #", line[at:].replace("$(cat answer.schema.json)", "{}"))[0].replace("<session_id>", "s-1")
+            seen += 1
+            try:
+                words = [w for w in shlex.split(line)[2:]]
+                if words[-1] == "-":
+                    words[-1] = "x"
+                opts = headless.parse(words, {"HOME": os.getcwd()})
+                headless.check_native(model.kind(opts.kind).cli, opts, False)
+            except Exception as exc:
+                if "is not a directory" not in str(exc):
+                    wrong.append((doc, line, str(exc)[:90]))
+    check("every ak run line of the headless guides is valid (%d checked)" % seen, seen > 25 and not wrong, str(wrong))
+    table = guides["docs/headless.md"]
+    for cli in model.clis:
+        run_table = model.clis[cli]["run"]
+        row = re.search(r"^\| `%s` \|(.*)$" % cli, table, re.M)
+        cells = [c.strip() for c in row.group(1).split("|")] if row else [""] * 5
+        check("docs/headless.md: %s's row is what providers.toml declares" % cli,
+              (cells[1] == "yes") == ("resume" in run_table) and (cells[2] == "yes") == ("image" in run_table)
+              and (cells[3] == "yes") == ("model_flag" in model.clis[cli]) and (cells[4] == "yes") == ("tokens" in run_table), str(cells))
+        check("references/headless.md has a row for %s" % cli, re.search(r"^\| `%s` \|" % cli, guides["references/headless.md"], re.M))
+
+if MEDIA:
+    import shlex
+    import media  # noqa: E402
+
+    os.chdir(tempfile.mkdtemp())
+    sys.path.insert(0, os.path.join(ROOT, "tests", "py"))
+    import fake_media  # noqa: E402
+    with open("old.png", "wb") as h:
+        h.write(fake_media.png())
+    with open("brief.md", "w") as h:
+        h.write("a brief")
+    env = {"HOME": os.getcwd(), "PATH": "/nonexistent"}
+    # Every request taught here and in the docs parses with the real grammar.
+    lines = [("skill", c) for c in commands]
+    for doc in ("docs/media.md", "docs/agents.md", "README.md"):
+        with open(os.path.join(ROOT, doc)) as h:
+            for block in re.findall(r"```bash\n(.*?)```", h.read(), re.S):
+                lines += [(doc, line.split("      #", 1)[0].strip()) for line in block.splitlines()]
+    seen, wrong = 0, []
+    for where, line in lines:
+        if not re.match(r"ak (image|audio|media) ", line) or re.match(r"ak media (check|batch|verify|clean)", line):
+            continue
+        words = shlex.split(line)[1:]
+        verb, words = words[0], words[1:]
+        brief = verb == "media" and words[0] == "brief"
+        seen += 1
+        try:
+            media.parse(model, words[1] if brief else ("any" if verb == "media" else verb), words[2:] if brief else words, env)
+        except Exception as exc:
+            wrong.append((where, line, str(exc)[:80]))
+    check("every ak image / audio / media request parses with the real grammar (%d checked)" % seen, seen > 12 and not wrong, str(wrong))
+    for ref in ("accounts", "briefs", "scripts"):
+        check("references/%s.md exists and is linked from SKILL.md" % ref, "references/%s.md" % ref in ref_texts and "](references/%s.md)" % ref in text)
+    with open(os.path.join(ROOT, "docs", "media.md")) as h:
+        docs_media = h.read()
+    for key in media.BATCH_KEYS:
+        check("the batch key '%s' is documented in the skill and in docs/media.md" % key,
+              "`%s`" % key in ref_texts["references/scripts.md"] and re.search(r"\b%s\b" % key, docs_media))
+    check("every status has a row", all("| `%s` |" % st in text for st in media.STATUSES))
+    check("the skill forbids retrying a spent generation and requires looking at the image",
+          "Never retry on your own" in text and "Look at the image" in text)
+    check("a new voice needs the user's words", "Needs the user's own words" in text and "--new-voice" in text)

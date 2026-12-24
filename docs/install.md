@@ -8,19 +8,20 @@
 macOS, Linux, WSL (and Git Bash):
 
 ```bash
-git clone --branch v1.7.1 https://github.com/DailybotHQ/coding-agents-kit
+git clone --branch v1.8.0 https://github.com/DailybotHQ/coding-agents-kit
 ./coding-agents-kit/install.sh
 ```
 
 Windows (PowerShell 5.1 or 7):
 
 ```powershell
-git clone --branch v1.7.1 https://github.com/DailybotHQ/coding-agents-kit
+git clone --branch v1.8.0 https://github.com/DailybotHQ/coding-agents-kit
 .\coding-agents-kit\install.ps1
 ```
 
 Requirements: bash and **python3 ≥ 3.9** (standard library only). Nothing
-else; no package is downloaded.
+else; no package is downloaded. Optional: `ffmpeg`, only for `ak image` and
+`ak audio` files other than `.png` and `.wav` ([media](media.md)).
 
 What the installer does — and nothing more:
 

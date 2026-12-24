@@ -113,6 +113,11 @@ if [ -n "${FAKE_FAIL_FOR:-}" ]; then
   esac
 fi
 
+# FAKE_MEDIA=<spec>: the codex fake generates media (tests/py/fake_media.py, named by FAKE_MEDIA_PY).
+if [ -n "${FAKE_MEDIA:-}" ]; then
+  exec python3 "${FAKE_MEDIA_PY}" "$@"
+fi
+
 fake_has() {
   want="$1"
   shift
@@ -175,6 +180,7 @@ if [ "${FAKE_MODE:-}" = headless ]; then
       ;;
     pi)
       if fake_has json "$@"; then
+        printf '{"type":"session","version":3,"id":"fake-pi"}\n'
         printf '{"type":"agent_start"}\n'
         printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]}}\n' "${text}"
         printf '{"type":"agent_end"}\n'
@@ -205,7 +211,8 @@ if [ "${FAKE_MODE:-}" = headless ]; then
       ;;
     grok)
       if fake_has json "$@"; then
-        printf '{"type":"result","is_error":%s,"result":"%s"}\n' "${err}" "${text}"
+        # grok 1.0.77: one pretty-printed object, no `result`.
+        printf '{\n  "text": "%s",\n  "stopReason": "end_turn",\n  "sessionId": "fake-grok",\n  "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}\n}\n' "${text}"
       else
         printf '%s\n' "${FAKE_RESULT:-fake answer}"
       fi

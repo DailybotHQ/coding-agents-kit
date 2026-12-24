@@ -86,6 +86,10 @@ How each CLI is pointed at a profile, file by file, is in
 An agent using the kit follows the same lifecycle, and creates or removes
 a profile only when you ask it to.
 
+**What an account can generate.** A Codex account logged in with ChatGPT makes
+images, and audio once it has the Sound plugin. `ak media check` lists every
+account ([media](media.md)).
+
 ## Keys per account, by name
 
 A provider kind on a named profile reads `<KEY>_<SUFFIX>`: the profile name
@@ -160,6 +164,7 @@ To reuse the same set of accounts elsewhere, read `ak profiles --json`
 | `ak usage` says `no_login` | no readable login for that profile | log in as the profile; on Windows, a credential-store login cannot be read |
 | `ak usage` says `no_scope` | the login lacks the usage permission or was rejected | sign in again with a full login |
 | `login ?` in `ak profiles` on macOS | the login is in the Keychain, which `ak profiles` does not read | `ak usage claude @work` tells whether it works |
+| `ak media check` says audio is `unknown` | that Codex profile does not have the Sound plugin; each profile has its own | `ak codex @work`, `/plugins`, install Sound ([steps](media.md#which-account-ak-media-check)) |
 | Two profiles show the same quota | a login file was copied between them | one login per profile; log in again in one of them |
 | Every Antigravity home switched account (macOS, Windows) | someone signed in inside a profile; the OS keyring holds one login per machine | use `GEMINI_API_KEY_<SUFFIX>` for the second account, or run the profiles in a container (one login file each) |
 

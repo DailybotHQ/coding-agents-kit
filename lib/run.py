@@ -1,7 +1,9 @@
 """`ak run` — one prompt, non-interactively, then exit (interface 1).
 
     ak run <kind> [@profile] [--cwd DIR] [--timeout SECONDS]
-           [--output-format text|json] [--auto] -- "<prompt>"
+           [--output-format text|json] [--auto] [--resume ID] [--image FILE]...
+           [--prompt-file FILE] [--with <the CLI's own options>] -- "<prompt>"
+    ak <kind> [@profile] --headless [the same options] -- "<prompt>"
     ak run <kind> --pick [--failover N] [--fallback KIND,KIND] [--owner ADDR] ... -- "<prompt>"
            (the account is ak pick's choice; see "--pick and failover" below)
 
@@ -34,6 +36,7 @@ import collections
 import json
 import math
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -53,7 +56,8 @@ CAPTURE_CAP = 8 * 1024 * 1024   # bytes of CLI stdout kept for extraction
 KILL_GRACE = 3.0                # seconds between SIGTERM and SIGKILL
 
 USAGE = ('usage: ak run <kind> [@profile] [--cwd DIR] [--timeout SECONDS] '
-         '[--output-format text|json] [--ask | --auto] [--trust-cwd] [--model NAME | --class C] -- "<prompt>"\n'
+         '[--output-format text|json] [--ask | --auto] [--trust-cwd] [--model NAME | --class C] '
+         '[--resume ID] [--image FILE]... [--prompt-file FILE] [--with CLI-OPTIONS...] -- "<prompt>"\n'
          '       ak run <kind> --pick [--failover N] [--fallback KIND,KIND] [--owner ADDR] [--exclude @profile]... [--only @a,@b] '
          '[the same options] -- "<prompt>"')
 MAX_FAILOVER = 3
@@ -81,6 +85,14 @@ class Options(object):
         self.models = {}        # kind -> the model each attempt of that kind passes (None: the CLI's default)
         self.run_id = None      # the fan-out run this is a lane of (AGENTKIT_FANOUT_RUN), for ak ps --all
         self.record = None      # this process's session record, removed when the run ends
+        self.resume = None      # --resume ID: continue that session of the CLI, headless
+        self.images = []        # --image FILE: attached to the prompt (a CLI that declares run.image)
+        self.prompt_file = None  # --prompt-file FILE: the prompt, instead of the words after --
+        self.extra = []         # --with ...: the CLI's own options, passed as given
+        self.sink = None        # where the CLI's stdout goes while captured (default: our stderr)
+        self.private = False    # a media job: never moves on once an agent started, never marks its directory trusted
+        self.cancelled = None   # a callable: was the caller told to stop before the CLI started
+        self.errsink = None     # the CLI's stderr, when not ours (ak media keeps it in the job)
 
 
 def parse(args, env):
@@ -108,14 +120,30 @@ def parse(args, env):
             opts.trust_cwd = True
         elif tok == "--pick":
             opts.pick = True
+        elif tok == "--with":
+            # Everything up to `--` belongs to the CLI: its own options, untouched.
+            rest = args[i + 1:]
+            if "--" not in rest or rest.index("--") == 0:
+                raise AkError("--with takes the CLI's own options, then -- and the prompt, "
+                              "e.g. --with --effort high -- \"<prompt>\"", EXIT_USAGE)
+            opts.extra = rest[:rest.index("--")]
+            i += len(opts.extra)
         elif tok in ("--cwd", "--timeout", "--output-format", "--failover", "--fallback", "--owner", "--exclude", "--only",
-                     "--model", "--class"):
+                     "--model", "--class", "--resume", "--image", "--prompt-file"):
             if i + 1 >= n:
                 raise AkError("%s needs a value. %s" % (tok, USAGE), EXIT_USAGE)
             value = args[i + 1]
             i += 1
             if tok == "--cwd":
                 opts.cwd = value
+            elif tok == "--resume":
+                if not SESSION_ID.match(value):
+                    raise AkError("--resume takes the session_id of an earlier run, got '%s'" % value, EXIT_USAGE)
+                opts.resume = value
+            elif tok == "--image":
+                opts.images.append(existing_file(value, "--image"))
+            elif tok == "--prompt-file":
+                opts.prompt_file = existing_file(value, "--prompt-file")
             elif tok == "--failover":
                 if not value.isdigit() or int(value) > MAX_FAILOVER:
                     raise AkError("--failover takes a number of further attempts from 0 to %d, got '%s'"
@@ -183,12 +211,9 @@ def parse(args, env):
     if given and not opts.pick:
         raise AkError("%s needs --pick (a named @profile is one account: there is nothing to move to)" % given[0],
                       EXIT_USAGE)
-    if not seen_dashdash:
-        raise AkError('the prompt goes after --. %s' % USAGE, EXIT_USAGE)
-    words = args[i:]
-    prompt = " ".join(words)
-    if words == ["-"]:
-        prompt = sys.stdin.read()
+    if opts.pick and opts.resume:
+        raise AkError("--resume continues a session of one account; name that @profile instead of --pick", EXIT_USAGE)
+    prompt = read_prompt(args[i:] if seen_dashdash else None, opts.prompt_file, USAGE)
     if not prompt.strip():
         raise AkError("the prompt is empty. %s" % USAGE, EXIT_USAGE)
     if prompt.lstrip().startswith("-"):
@@ -202,6 +227,33 @@ def parse(args, env):
         token = env["AGENTKIT_PROFILE"]
         opts.profile_token = token if token.startswith("@") else "@" + token
     return opts
+
+
+SESSION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+
+
+def existing_file(value, flag):
+    path = os.path.abspath(os.path.expanduser(value))
+    if not os.path.isfile(path):
+        raise AkError("%s %s is not a file" % (flag, value), EXIT_USAGE)
+    return path
+
+
+def read_prompt(words, prompt_file, usage):
+    """The prompt: the words after `--` (None without a `--`), `-` for
+    stdin, or --prompt-file. Exactly one source."""
+    if prompt_file:
+        if words:
+            raise AkError("--prompt-file is the prompt; leave the words after -- out", EXIT_USAGE)
+        try:
+            with open(prompt_file, encoding="utf-8") as handle:
+                return handle.read()
+        except (OSError, UnicodeDecodeError) as exc:
+            raise AkError("--prompt-file %s cannot be read as UTF-8 text (%s)"
+                          % (prompt_file, exc.__class__.__name__), EXIT_USAGE)
+    if words is None:
+        raise AkError("the prompt goes after --. %s" % usage, EXIT_USAGE)
+    return sys.stdin.read() if words == ["-"] else " ".join(words)
 
 
 # ------------------------------------------------------------ extraction
@@ -250,6 +302,8 @@ def extract(extractor, stdout):
             if "result" in ev and isinstance(ev["result"], str):
                 text = ev["result"]
                 error = bool(ev.get("is_error")) or ev.get("subtype", "success") not in ("success",)
+            elif isinstance(ev.get("text"), str) and isinstance(ev.get("sessionId"), str):
+                text = ev["text"]           # Grok since 1.0.77: one object {text, sessionId, usage, ...}
     elif extractor == "antigravity-json":
         # agy -p --output-format json: one object {conversation_id, status,
         # response, error?}; status is SUCCESS or a failure state.
@@ -326,6 +380,23 @@ def _kill_tree(proc):
         pass
 
 
+def session_of(field, stdout):
+    """The CLI's own session id in its JSON output (providers.toml
+    `run.session`), for a later --resume; None when it reported none."""
+    if not field:
+        return None
+    try:
+        whole = json.loads(stdout)
+        docs = whole if isinstance(whole, list) else [whole]
+    except ValueError:
+        docs = _json_lines(stdout)
+    for doc in docs:
+        value = doc.get(field) if isinstance(doc, dict) else None
+        if isinstance(value, str) and SESSION_ID.match(value):
+            return value
+    return None
+
+
 def _pump(stream, sink, keep):
     """Copy the CLI's stdout to `sink` (our stdout or stderr) and keep the
     tail for extraction."""
@@ -376,16 +447,18 @@ def execute(prep, argv, opts, cwd):
             pass
     pump = None
     try:
+        if opts.cancelled and opts.cancelled():
+            raise AkError("cancelled before the run started", EXIT_CANCELLED)
         try:
             proc = subprocess.Popen(argv, cwd=cwd, env=prep.env, stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.PIPE if capture else None, stderr=None, **popen_kw)
+                                    stdout=subprocess.PIPE if capture else None, stderr=opts.errsink, **popen_kw)
         except OSError as exc:
             raise AkError("%s failed to start: %s" % (argv[0], exc.strerror), EXIT_NOT_READY)
         state["proc"] = proc
         if state["reason"] == "cancelled":
             _kill_tree(proc)
         if capture:
-            pump = threading.Thread(target=_pump, args=(proc.stdout, sys.stderr.buffer, keep))
+            pump = threading.Thread(target=_pump, args=(proc.stdout, opts.sink or sys.stderr.buffer, keep))
             pump.daemon = True
             pump.start()
         deadline = time.time() + opts.timeout if opts.timeout else None
@@ -428,13 +501,63 @@ def build_argv(prep, opts, cwd):
     segments = {
         "provider": ctx.expand_list(prep.kind.data.get("args", [])) + launch.context_args(prep, cwd),
         "json": list(run["json"]) if opts.fmt == "json" else [],
-        "auto": launch.posture_args(cli, prep.auto, run),
+        "auto": launch.posture_args(cli, prep.auto, run, rest=opts.extra),
         "timeout": ctx.expand_list(run.get("timeout", [])) if opts.timeout else [],
     }
-    return [prep.exe] + ctx.expand_list(run["argv"], segments)
+    template = run["argv"]
+    if opts.resume:
+        if "resume" not in run:
+            raise AkError("ak run cannot resume a %s session (no run.resume in providers.toml)" % cli["name"], EXIT_USAGE)
+        ctx.specials["id"] = opts.resume
+        template = run["resume"]
+    # The caller's own options go right after the subcommand (`exec`, `run`),
+    # before everything ak adds: an option that takes several values then
+    # ends at ak's next option and never swallows the prompt.
+    lead = 0
+    while lead < len(template) and not template[lead].startswith(("-", "{")):
+        lead += 1
+    images = []
+    for path in opts.images:
+        ctx.specials["file"] = path
+        images += ctx.expand_list(run["image"])
+    if template[lead] == "{prompt}":        # Cline: the prompt is a bare word up front; options go after it
+        lead += 1
+    return [prep.exe] + ctx.expand_list(template[:lead], segments) + images + opts.extra + ctx.expand_list(template[lead:], segments)
 
 
-def envelope(opts, kind, profile, cwd, code, duration, result_text, cli_exit, truncated, error=None, tokens=None):
+def check_native(cli, opts, auto):
+    """Refuse, before anything starts, what this CLI cannot take or ak owns."""
+    if opts.images and "image" not in cli["run"]:
+        raise AkError("%s takes no image attachment headless (no run.image in providers.toml); "
+                      "name the file's path in the prompt instead" % cli["name"], EXIT_USAGE)
+    if opts.images and opts.resume:
+        raise AkError("--image starts a new session; with --resume, name the file's path in the prompt", EXIT_USAGE)
+    # A CLI without a declared model flag takes its model here: a policy that
+    # restricts it has already refused the run (models.resolve).
+    owned = dict((f, "--model or --class, before --with") for f in ("--model", cli["model_flag"])) if "model_flag" in cli else {}
+    for flag in cli["run"]["json"][:1] + ["--output-format"]:
+        owned[flag] = "--output-format, before --with"
+    for flag in ("--pick", "--timeout", "--cwd", "--resume", "--image", "--prompt-file", "--ask", "--auto"):
+        owned[flag] = "%s, before --with" % flag
+    for flag in cli["run"].get("own", []):
+        owned[flag] = "options (--resume, --cwd, --image, --timeout), before --with"
+    for args in cli.get("session", {}).values():
+        for flag in args if isinstance(args, list) else []:
+            if flag.startswith("-"):
+                owned[flag.partition("=")[0]] = "--resume, before --with"
+    if opts.extra and not opts.extra[0].startswith(("-", "@")):
+        raise AkError("--with takes the CLI's options; '%s' is a command or a word. Another command of the CLI: "
+                      "ak profiles run %s @profile -- ..." % (opts.extra[0], cli["name"].lower().split()[0]), EXIT_USAGE)
+    for tok in opts.extra:
+        name = launch._normal(cli, tok).partition("=")[0]
+        short = tok[:2] if len(tok) > 2 and tok[0] == "-" and tok[1] != "-" else None
+        hit = name if name in owned else (short if short in owned else None)
+        if hit:
+            raise AkError("--with %s: use ak's own %s" % (tok, owned[hit]), EXIT_USAGE)
+    launch.refuse_posture_override(cli, auto, opts.extra)
+
+
+def envelope(opts, kind, profile, cwd, code, duration, result_text, cli_exit, truncated, error=None, tokens=None, session=None):
     out = {
         "interface": common.INTERFACE,
         "kind": kind,
@@ -448,6 +571,7 @@ def envelope(opts, kind, profile, cwd, code, duration, result_text, cli_exit, tr
     }
     if tokens is not None:
         out["tokens"] = tokens
+        out["session_id"] = session
     if error:
         out["error"] = error
     return out
@@ -537,6 +661,7 @@ def _attempt(model, opts, env, cwd, kind_name, profile_token, seen):
     head.profile_token = profile_token
     head.auto = opts.auto
     head.ask = opts.ask
+    check_native(model.kind(kind_name).cli, opts, launch.resolve_auto(opts.auto, opts.ask, env))
     prep = launch.prepare(model, kind_name, head, env, purpose="run")
     profile_label = seen["profile"] = profiles.label(prep.profile)
     login = profiles.login_state(model, prep.kind.cli_name, prep.profile, prep.env) \
@@ -551,7 +676,7 @@ def _attempt(model, opts, env, cwd, kind_name, profile_token, seen):
             how = "ak %s%s (it asks you to log in)" % (prep.kind.name, " " + profile_label if prep.profile else "")
         raise AkError("%s is not logged in for %s. Log in once with: %s"
                       % (prep.kind.cli["name"], profile_label, how), EXIT_NOT_READY)
-    if trust.requested(opts.trust_cwd, env):
+    if not opts.private and trust.requested(opts.trust_cwd, env):
         trust.mark(prep, cwd)
     launch.finish_env(model, prep)
     argv = build_argv(prep, opts, cwd)
@@ -566,6 +691,7 @@ def _attempt(model, opts, env, cwd, kind_name, profile_token, seen):
     path = sessions.record_run(env, prep.kind, prep.profile, prep.auto, cwd, opts.run_id, opts.owner)
     opts.record = path or opts.record
     code, cli_exit, stdout_text, overflow = execute(prep, argv, opts, cwd)
+    seen["session"] = session_of(prep.kind.cli["run"].get("session"), stdout_text) if fmt == "json" else None
     result_text, reported_error = "", False
     if fmt == "json":
         result_text, reported_error = extract(prep.kind.cli["run"]["result"], stdout_text)
@@ -752,7 +878,7 @@ def _run_picked(model, opts, env, cwd):
             finally:
                 if held is not None:
                     released = lease.release(env, held, opts.owner, time.time())
-            result.update(kind=kind_name, profile=seen["profile"], duration=time.time() - began)
+            result.update(kind=kind_name, profile=seen["profile"], session=seen.get("session"), duration=time.time() - began)
             final = result
             entry = {"kind": kind_name, "profile": seen["profile"], "exit": result["code"], "cli_exit": result["cli_exit"],
                      "duration_s": round(result["duration"], 3), "reason": None}
@@ -765,7 +891,7 @@ def _run_picked(model, opts, env, cwd):
                 break
             if result["code"] == EXIT_NOT_READY:
                 reason = REASON_NOT_READY
-            elif result["code"] in (EXIT_AGENT_FAILED, EXIT_TIMEOUT) and _spent(model, env, kind_name, cand["profile"]):
+            elif not opts.private and result["code"] in (EXIT_AGENT_FAILED, EXIT_TIMEOUT) and _spent(model, env, kind_name, cand["profile"]):
                 reason = REASON_SPENT
             else:
                 break                               # not a trigger: an ordinary result, good or bad
@@ -827,7 +953,7 @@ def _main(model, args, env, run_id, holder):
                 common.warn(final["error"])
             doc = envelope(opts, final["kind"], final["profile"], cwd, final["code"], final["duration"],
                            final["result_text"], final["cli_exit"], final["truncated"], error=final["error"],
-                           tokens=final["tokens"])
+                           tokens=final["tokens"], session=final.get("session"))
             doc["attempts"] = final["attempts"]
             doc["failover"] = final["failover"]
             sys.stdout.write(json.dumps(doc) + "\n")
@@ -837,7 +963,8 @@ def _main(model, args, env, run_id, holder):
                                                                   opts.profile_token, seen)
         if fmt == "json":
             sys.stdout.write(json.dumps(envelope(opts, opts.kind, seen["profile"], cwd, code, time.time() - start,
-                                                 result_text, cli_exit, truncated, tokens=tokens)) + "\n")
+                                                 result_text, cli_exit, truncated, tokens=tokens,
+                                                 session=seen.get("session"))) + "\n")
         return code
     except AkError as exc:
         if fmt != "json":

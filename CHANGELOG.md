@@ -13,6 +13,46 @@ permission posture changes.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-24
+
+A minor release: images and audio from a Codex account for any agent or
+script, and headless runs that resume, attach files and take each CLI's own
+options. Interface stays **1**: keys and flags are only added.
+
+### Added
+
+- **`ak image`, `ak audio`, `ak media`** ([docs/media.md](docs/media.md)): a
+  Codex account generates with its own login; `ak` collects, verifies and
+  places the files, and prints their paths or one `media-v1` object.
+  References, several images, sound effects, music and speech, `--pick`,
+  `--skip-existing` for scripts. The run is always confined to a private
+  directory, whatever the permission posture.
+- `ak media check` (which accounts can do it, and the fix; `media-accounts-v1`),
+  `ak media batch` (many files from one JSON file; `media-batch-v1`),
+  `ak media brief` (the request for a Codex agent that is already open),
+  `ak media verify` and `ak media clean`.
+- **`ak run`**: `--resume ID` (another turn of a session: Claude, Codex,
+  Cursor, OpenCode, Pi, Grok, Antigravity, Qwen Code), `--with <options> -- "<prompt>"`
+  (the CLI's own options), `--image FILE` (Codex), `--prompt-file FILE`; and
+  `ak <kind> --headless` as another way to write `ak run <kind>`.
+- The run envelope carries `session_id` on runs that started.
+- The `agentkit-media` skill (`ak --skill media`),
+  [Agents asking agents for work](docs/agents.md) and
+  [Every coding agent, headless](docs/headless.md), also as the `agentkit`
+  skill's `references/headless.md`.
+- `ak run --model` / `--class` and the model policy for Cursor, Grok and
+  Antigravity, whose CLIs now document `--model`.
+
+### Fixed
+
+- `ak run grok --output-format json` returned Grok's whole JSON as
+  `result_text`: grok 1.0.77 answers with `text` and `sessionId`. Its token
+  counts are reported too.
+- Under the opt-out, Codex's `--add-dir`, `--trust`,
+  `--dangerously-bypass-hook-trust` and `-c mcp_servers…`, `notify`, `hooks`,
+  and Qwen Code's `--allowedTools` and `--approvalMode`, are refused like the
+  other options that widen what the agent may do.
+
 ## [1.7.1] - 2026-12-17
 
 A patch release: a larger output limit for local models, and the vendored
@@ -1035,7 +1075,8 @@ First public release. **Interface 1.**
 Redesigned from the author's earlier coding-agents-setup-kit (wrappers,
 installers, provider writers) and profile work; see `CREDITS.md`.
 
-[Unreleased]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.7.1...HEAD
+[Unreleased]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.6.2...v1.7.0
 [1.6.2]: https://github.com/DailybotHQ/coding-agents-kit/compare/v1.6.1...v1.6.2

@@ -3,6 +3,10 @@
     ak <kind> [@profile] [--ask | --auto] [--trust-cwd] [--model NAME | --class C] [-c | --continue | -r [id] | --resume [id] | -l] [--] [cli args…]
     ak run <kind> [@profile] [--cwd DIR] [--timeout SECONDS] [--output-format text|json] [--ask | --auto] [--trust-cwd] -- "<prompt>"
     ak run <kind> --pick [--failover N] [--fallback KIND,KIND] [--owner ADDR] [--exclude @profile]... [the same options] -- "<prompt>"
+    ak <kind> [@profile] --headless [ak run options] -- "<prompt>"      (the same as ak run)
+    ak image [@profile] [-o FILE]... [--ref FILE]... [--count N] [--aspect W:H] [--transparent] [--json] -- "<brief>"
+    ak audio [@profile] [-o FILE] [--type sfx|music|speech] [--seconds N] [--voice NAME] [--json] -- "<brief>"
+    ak media [@profile] -o FILE... -- "<brief>" | ak media check|batch|brief|verify|clean      (images and audio; see ak media --help)
     ak fanout run --tasks FILE|- [--kind KIND] [--fallback KIND,KIND] [--base REF] [--max-parallel N] [--failover N] [--json] | ak fanout ls | ak fanout clean <run-id> [--discard]
     ak env <kind> [@profile] | ak env import <file>
     ak doctor [--json]
@@ -17,7 +21,7 @@
     ak update [<kind-or-cli>…] [--version VERSION] [--take-over] [--json]
     ak last [-c | -r] | ak last ls
     ak ps [--all] [--json]
-    ak --skill [setup | orchestrate] | --version | --help
+    ak --skill [setup | orchestrate | media] | --version | --help
 """
 
 import os
@@ -33,6 +37,10 @@ USAGE = """usage:
   ak <kind> [@profile] [--ask | --auto] [--trust-cwd] [--model NAME | --class C] [-c | --continue | -r [id] | --resume [id] | -l] [--] [cli args…]
   ak run <kind> [@profile] [--cwd DIR] [--timeout SECONDS] [--output-format text|json] [--ask | --auto] [--trust-cwd] -- "<prompt>"
   ak run <kind> --pick [--failover N] [--fallback KIND,KIND] [--owner ADDR] [--exclude @profile]... [the same options] -- "<prompt>"
+  ak <kind> [@profile] --headless [ak run options] -- "<prompt>"      (the same as ak run)
+  ak image [@profile] [-o FILE]... [--ref FILE]... [--count N] [--aspect W:H] [--transparent] [--json] -- "<brief>"
+  ak audio [@profile] [-o FILE] [--type sfx|music|speech] [--seconds N] [--voice NAME] [--json] -- "<brief>"
+  ak media [@profile] -o FILE... -- "<brief>" | ak media check|batch|brief|verify|clean      (images and audio; see ak media --help)
   ak fanout run --tasks FILE|- [--kind KIND] [--fallback KIND,KIND] [--base REF] [--max-parallel N] [--failover N] [--json] | ak fanout ls | ak fanout clean <run-id> [--discard]
   ak env <kind> [@profile] | ak env import <file>
   ak doctor [--json]
@@ -47,7 +55,7 @@ USAGE = """usage:
   ak update [<kind-or-cli>…] [--version VERSION] [--take-over] [--json]
   ak last [-c | -r] | ak last ls      (back to the last ak launch in this directory)
   ak ps [--all] [--json]              (the sessions ak launched that are still running, with their account's capacity)
-  ak --skill [setup | orchestrate] | --version | --help
+  ak --skill [setup | orchestrate | media] | --version | --help
 
 Kinds: {kinds}
 Autonomy by default: every launch adds the CLI's own autonomy flag. Opt out
@@ -77,12 +85,13 @@ def list_kinds(model):
 
 
 SKILLS = {"": "agentkit", "agentkit": "agentkit", "setup": "agentkit-setup", "agentkit-setup": "agentkit-setup",
-          "orchestrate": "agentkit-orchestrate", "agentkit-orchestrate": "agentkit-orchestrate"}
+          "orchestrate": "agentkit-orchestrate", "agentkit-orchestrate": "agentkit-orchestrate",
+          "media": "agentkit-media", "agentkit-media": "agentkit-media"}
 
 
 def print_skill(which=""):
     if which not in SKILLS:
-        raise AkError("unknown skill '%s'. Skills: agentkit (default), setup, orchestrate" % which)
+        raise AkError("unknown skill '%s'. Skills: agentkit (default), setup, orchestrate, media" % which)
     path = os.path.join(common.KIT_ROOT, "skills", SKILLS[which], "SKILL.md")
     try:
         with open(path) as handle:
@@ -112,7 +121,7 @@ def main(argv):
         return 0
     if first == "--skill":
         if len(rest) > 1:
-            raise AkError("usage: ak --skill [setup | orchestrate]")
+            raise AkError("usage: ak --skill [setup | orchestrate | media]")
         return print_skill(rest[0] if rest else "")
     model = kinds.load()
     # On Omarchy, @default is the subscription account Omarchy selected
@@ -123,6 +132,9 @@ def main(argv):
     if first == "run":
         import run
         return run.main(model, rest, env)
+    if first in ("image", "audio", "media"):
+        import media
+        return media.main(model, first, rest, env)
     if first == "env":
         import envcmd
         return envcmd.main(model, rest, env)
@@ -168,6 +180,12 @@ def main(argv):
     if first.startswith("-"):
         raise AkError("unknown option '%s'. See: ak --help" % first)
     first = model.canonical(first)          # `ak agy` is `ak antigravity`
+    # `ak codex @work --headless …` is `ak run codex @work …`: only in the first
+    # place after the kind (and its @profile), so no CLI argument is ever taken.
+    at = 1 if rest and rest[0].startswith("@") else 0
+    if first in model.kinds and rest[at:at + 1] == ["--headless"]:
+        import run
+        return run.main(model, [first] + rest[:at] + rest[at + 1:], env)
     if first not in model.kinds:
         raise AkError("unknown kind '%s'. Kinds: %s" % (first, " ".join(model.kind_names())))
     import launch

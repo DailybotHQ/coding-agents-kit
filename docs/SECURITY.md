@@ -209,6 +209,35 @@ accounts. The rules it teaches, and the suite checks:
   declared for the work, within each vendor's terms — never rotated to get
   past a limit; no agent creates an account, renews a login or spends a reset.
 
+## Generated media
+
+`ak image`, `ak audio` and `ak media` start an agent and collect files from it:
+
+- **Confined, always.** The run gets the CLI's own ask flags (Codex:
+  `--sandbox workspace-write`) whatever the posture, in a new `0700` job
+  directory: its working directory is `<state>/media/<job>/work/`, and what
+  `ak` itself writes (downloads, conversions, logs) is beside it, out of the
+  agent's reach. There is no option to loosen it. The agent never learns the
+  destination paths.
+- **Files, not claims.** `ak` takes only regular files from the job's
+  `work/delivery/` or from the Codex folder named by this run's own thread id
+  (never "the newest file"), and refuses symlinks. Each one is parsed before
+  it is placed, whole, and never over a file without `--overwrite`.
+- **One download host.** A sound is fetched from the link in the run's own
+  tool result: `https`, a host of the form `sdmnt….oaiusercontent.com`, no
+  redirect, exactly the announced size and under a fixed limit. A link that
+  differs is refused. (`AGENTKIT_MEDIA_URL`, for the tests, takes a loopback
+  address only.)
+- **Private links stay out of sight.** The event log kept in the job (`0600`)
+  has signed links, file ids and generation task ids removed; none is printed
+  or put in the result. The brief and the agent's own words are in that log.
+- **No key, no fallback.** The request forbids API keys, other providers,
+  installing a plugin, signing in and, without `--new-voice`, creating a voice.
+  These are instructions to an agent, not a technical barrier.
+- `ak media clean` removes only directories that hold one of its own job
+  records, and never a job still running. `ak media check`, `verify` and
+  `brief` make no request and write nothing.
+
 ## Claude token per profile
 
 `CLAUDE_CODE_OAUTH_TOKEN` (`@default`) and `CLAUDE_CODE_OAUTH_TOKEN_<SUFFIX>`
@@ -268,7 +297,7 @@ paths.
 | `~/.config/agentkit/env` (`AGENTKIT_ENV`) | your keys and settings (created once, never overwritten) | 600 |
 | `~/.config/agentkit/aliases.json` | alias definitions | 600 |
 | your shell rc | one guarded block (PATH + aliases) | unchanged |
-| `~/.local/state/agentkit/` (`AGENTKIT_STATE_DIR`) | `usage-cache/<cli>@<profile>.json` (usage numbers only), `leases/leases.json`, `fanout/<run-id>/` (a fan-out run's record and its lanes' transcripts and, by default, their worktrees), `launches.json` (per working directory: the kind, profile and posture of the last interactive launch, for `ak last`), `sessions/<pid>-<time>.json` (one per running interactive session, for `ak ps`: process id and start time, kind, CLI, provider, profile, directory, time, posture, Herdr pane id and an opaque Herdr server id; removed when the session has ended) and `sessions/run-<pid>.json` (one per running `ak run`, for `ak ps --all`: the same fields plus its fan-out run id and lease owner; removed by the run when it ends) | dirs 700, files 600 |
+| `~/.local/state/agentkit/` (`AGENTKIT_STATE_DIR`) | `usage-cache/<cli>@<profile>.json` (usage numbers only), `leases/leases.json`, `media/<job>/` (generated audio originals and scrubbed logs, until `ak media clean`), `fanout/<run-id>/` (a fan-out run's record and its lanes' transcripts and, by default, their worktrees), `launches.json` (per working directory: the kind, profile and posture of the last interactive launch, for `ak last`), `sessions/<pid>-<time>.json` (one per running interactive session, for `ak ps`: process id and start time, kind, CLI, provider, profile, directory, time, posture, Herdr pane id and an opaque Herdr server id; removed when the session has ended) and `sessions/run-<pid>.json` (one per running `ak run`, for `ak ps --all`: the same fields plus its fan-out run id and lease owner; removed by the run when it ends) | dirs 700, files 600 |
 | a CLI's own config | Codex overlay `<provider>.config.toml`, one provider in OpenCode's `opencode.json` / Pi's `models.json` — only when you launch that provider kind, inside the profile when one is used; one-time `.agentkit.bak` before the first change | 600 for files it creates |
 
 `ak usage`, `ak pick` and `ak capacity` write nothing but the usage cache;
@@ -279,6 +308,7 @@ paths.
 Nothing else: no telemetry, and no network access except `ak install`
 fetching a vendor installer you asked for and `ak usage` / `ak pick` / `ak capacity` querying
 the usage endpoint of an account you run (the hosts above, one request per row),
+and `ak audio` / `ak media` downloading the sound that was just generated,
 which a launch also does when you opt into `AGENTKIT_DEFAULT_PROFILE_<CLI>=pick`.
 
 ## Checks

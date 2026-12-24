@@ -1,7 +1,7 @@
 ---
 name: agentkit-orchestrate
 description: Run several terminal coding agents at once across the user's accounts and vendors with coding-agents-kit (`ak`) — take inventory of every account's quota, pick the accounts with room (`ak pick --count`), give each writing agent its own git worktree, fan out lanes with one command (`ak fanout run`) or run one delegate that picks its own account (`ak run --pick --failover`), let `ak` fail over when an account is spent, verify every result before merging, and report what was spent. Use when the user asks to split work across several agents or accounts, to run agents in parallel, to get a second opinion from another vendor, to spread a long task over their accounts, or to know which accounts can take the next batch.
-version: "1.7.1"
+version: "1.8.0"
 documentation_url: https://github.com/DailybotHQ/coding-agents-kit
 metadata: {"requires":{"anyBins":["ak","agentkit"]},"interface":1}
 ---
@@ -14,7 +14,8 @@ merge only what passes. `ak` does the arithmetic (which account has room);
 you decide with the user. One account per agent, one worktree per writing
 agent, one writer per path. Basics of `ak` (kinds, profiles, keys,
 `ak usage`) are in the `agentkit` skill (`ak --skill`); this skill adds the
-orchestration.
+orchestration. A lane that needs an image or a sound uses `ak image` /
+`ak audio` (`ak --skill media`).
 
 ## When to use — and when not
 

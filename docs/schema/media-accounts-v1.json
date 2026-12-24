@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/DailybotHQ/coding-agents-kit/blob/v1.8.0/docs/schema/media-accounts-v1.json",
+  "title": "ak media check --json (media-accounts-v1)",
+  "description": "Which account can generate images and audio, read from local files: no vendor is asked and nothing is spent. Identifiers are profile names (@default, @name), never an e-mail, an account id or a token; no signed link or task id is ever in it. Additional keys may appear in later minor versions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "interface",
+    "ffmpeg",
+    "accounts"
+  ],
+  "properties": {
+    "schema": {
+      "const": "media-accounts-v1"
+    },
+    "interface": {
+      "const": 1
+    },
+    "ffmpeg": {
+      "type": "boolean",
+      "description": "Without ffmpeg images are .png and audio is .wav only."
+    },
+    "accounts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "profile",
+          "image",
+          "audio"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string",
+            "pattern": "^@"
+          },
+          "image": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "reason",
+              "fix"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "ready",
+                  "not_ready",
+                  "unknown"
+                ],
+                "description": "From files on this machine only. unknown: logged in, but the tool's files are not there; the CLI may still have it."
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "fix": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What the user can do."
+              }
+            }
+          },
+          "audio": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "reason",
+              "fix"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "ready",
+                  "not_ready",
+                  "unknown"
+                ],
+                "description": "From files on this machine only. unknown: logged in, but the tool's files are not there; the CLI may still have it."
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "fix": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What the user can do."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

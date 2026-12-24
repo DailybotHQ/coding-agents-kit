@@ -1,7 +1,7 @@
 ---
 name: agentkit
 description: Launch, install and configure terminal coding agents (Claude Code, Codex, Cursor, OpenCode, Pi, Cline, Grok) through coding-agents-kit's `ak` command — accounts per CLI (profiles), provider routes (GLM, Azure, xAI), headless runs with a JSON result (`ak run`), the environment of a profile for other launchers (`ak env`), quota per account and the account with room (`ak usage`, `ak pick`), and a doctor. Use when the user mentions ak, agentkit or coding-agents-kit, asks to start or set up another coding-agent CLI or account, asks which account has room, or asks to run a prompt through another agent non-interactively.
-version: "1.7.1"
+version: "1.8.0"
 documentation_url: https://github.com/DailybotHQ/coding-agents-kit
 metadata: {"requires":{"anyBins":["ak","agentkit"]},"interface":1}
 ---
@@ -38,11 +38,11 @@ If `ak` is missing, tell the user and offer the install — it writes into
 their home directory, so do it only after they agree:
 
 ```bash
-git clone --branch v1.7.1 https://github.com/DailybotHQ/coding-agents-kit && ./coding-agents-kit/install.sh
+git clone --branch v1.8.0 https://github.com/DailybotHQ/coding-agents-kit && ./coding-agents-kit/install.sh
 ```
 
 (This skill itself installs with
-`npx --yes skills add DailybotHQ/coding-agents-kit@v1.7.1 --skill agentkit`.)
+`npx --yes skills add DailybotHQ/coding-agents-kit@v1.8.0 --skill agentkit`.)
 `ak --skill` prints the copy of this file that matches the installed kit.
 
 ## Kinds
@@ -59,7 +59,7 @@ git clone --branch v1.7.1 https://github.com/DailybotHQ/coding-agents-kit && ./c
 | `antigravity` | Antigravity CLI (`agy`); a profile's own Google login on Linux and in containers, `GEMINI_API_KEY_<SUFFIX>` on macOS and Windows | — |
 | `qwen` | Qwen Code | `qwen-local` |
 
-Kind names equal Herdr's `--kind` values (`antigravity` and `qwen` have none).
+Kind names equal Herdr's `--kind` values (except `antigravity`: Herdr calls it `agy`).
 `*-local` kinds run the CLI on a model served locally (LM Studio by default,
 Ollama, llama.cpp, vLLM): `LOCAL_LLM_MODEL` names the model, no key needed.
 
@@ -87,6 +87,7 @@ is spent (a fresh reading decides, not the agent's words), `--fallback
 KIND,KIND` adds kinds, `--owner ADDR` leases the account meanwhile. With
 `--output-format json` the envelope gains `attempts` and `failover`
 ([docs/run.md](https://github.com/DailybotHQ/coding-agents-kit/blob/main/docs/run.md)).
+Images and audio: `ak image`, `ak audio` — the `agentkit-media` skill (`ak --skill media`).
 Several tasks at once, each in its own git worktree: `ak fanout run --tasks
 tasks.json --kind <kind> --json` — the `agentkit-orchestrate` skill
 (`ak --skill orchestrate`) teaches it.
@@ -119,7 +120,7 @@ ak run codex @work --cwd <dir> --timeout 900 --output-format json -- "<prompt>"
 ```
 
 stdout is exactly one JSON object
-`{"interface":1,"kind","profile","cwd","exit","duration_s","result_text","cli_exit","truncated"}`;
+`{"interface":1,"kind","profile","cwd","exit","duration_s","result_text","cli_exit","truncated","tokens","session_id"}`;
 the CLI's transcript goes to stderr.
 
 | exit | meaning |
@@ -135,6 +136,11 @@ the CLI's transcript goes to stderr.
 On Windows, a program that calls ak must run the core directly —
 `py -3 <install>\lib\ak.py run …` — never `ak.cmd`: a batch file lets
 `cmd.exe` re-parse its arguments, and a prompt is untrusted text.
+
+`--resume <session_id>` sends another turn to that session, `--with <the CLI's own options> -- "<prompt>"`
+passes them through, and `ak profiles run <cli> @p -- <command>` runs any other command of the CLI. Read
+[references/headless.md](references/headless.md) before you ask another agent for work: every CLI's headless
+options, how to write the request, and answers in a fixed JSON shape.
 
 Rules for delegating: give a writing delegate its **own git worktree** as
 `--cwd` (never the tree you are editing); one writer per path; treat

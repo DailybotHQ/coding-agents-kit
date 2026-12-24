@@ -19,9 +19,9 @@ resolves them. No CLI is named in the dispatcher's code.
 | `qwen` | `qwen` (Qwen Code) | `qwen-local` | `QWEN_HOME` |
 
 Kind names equal Herdr's `--kind` values, so a kind is also what you pass to
-`herdr agent start --kind`. `antigravity` is the exception: Herdr has no
-agent kind for it yet, so it has no `herdr_kind` and no Herdr hooks; the
-same holds for `qwen`.
+`herdr agent start --kind`. `antigravity` is the exception: Herdr 0.9.5 calls
+it `agy`. It and `qwen` can be started there, but have no `herdr_kind` in the
+kit yet: no Herdr hooks and no restore as `ak <kind> @profile`.
 
 `isolation = "home"` (with `home_dir`, one dot-directory of HOME) is for a CLI
 that keeps its state in that directory and offers no variable to move it:
@@ -100,6 +100,15 @@ rather than overwritten.
 | `short` | the table's few-word form of `unsupported` (at most 32 characters); the full reason stays in `--json` and `ak usage -v` |
 
 The key set is closed: an unknown key, a non-https URL, a template other than `{token}` in a header, an unknown adapter or a `files` entry naming an unknown root is a validation error (`python3 lib/kinds.py check`). A CLI without a table (OpenCode, Pi, Cline) reports through the provider behind each kind. Adding an adapter means a parser in `lib/usage.py`, its id in `USAGE_ADAPTERS`, a fixture and a test.
+
+## Headless extras and media, as data
+
+| Table or key | Meaning |
+|---|---|
+| `run.resume` | the argv of `ak run --resume`, with `{id}`; absent = not supported |
+| `run.session` | the field of the CLI's JSON output that holds the session id |
+| `run.image` | the arguments of one attached image, with `{file}` |
+| `[clis.<cli>.media.image]`, `[clis.<cli>.media.audio]` | what the CLI can generate with its own login ([media](media.md)): `collector` (`codex-images`, `codex-sound`: the code that finds the files), `args` (extra headless arguments), `needs` (`<root>:<glob>` files that show the account has the tool) and `fix` (what the user does when they are missing) |
 
 ## Adding a kind
 

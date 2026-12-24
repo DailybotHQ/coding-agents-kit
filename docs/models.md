@@ -66,8 +66,9 @@ such as Z.AI's `[1m]` does not hide the version.
 - **`ak <kind>`** passes the model with the CLI's model flag, as `--model`
   always did.
 - **`ak run`** puts the model first, as a global option of the CLI. It does
-  so only for a CLI whose model flag `providers.toml` declares (Claude Code:
-  `--model`, Codex: `-m`); any other is a usage error. With `--pick` each kind
+  so only for a CLI whose model flag `providers.toml` declares (Claude Code,
+  Cursor, Grok and Antigravity: `--model`; Codex and Qwen Code: `-m`); any
+  other is a usage error. With `--pick` each kind
   of the run — `--fallback` kinds included — gets its own table's model, all
   decided before the first attempt, so a refusal never happens half-way.
 - **`ak pick --class C`** judges accounts by the class's model (its
@@ -83,13 +84,13 @@ so the choice of models stays in one file.
 
 ## What it cannot enforce
 
-- **A CLI whose model flag `ak` does not know.** Today that is Grok: its
-  model flag and the names its CLI accepts are not in `providers.toml`. A
-  policy that needs to give Grok a model is refused with that reason rather
-  than letting the CLI start its own default. Typing `--model` on an
-  interactive `ak grok` behaves as before, and a `floor` still refuses a
-  model below it. Once Grok's flag is known, adding `model_flag` to
-  `[clis.grok]` in `providers.toml` makes the policy apply.
+- **A CLI whose model flag `ak` does not know.** Today: OpenCode, Pi and
+  Cline. A policy that needs to give one of them a model is refused with that
+  reason rather than letting the CLI start its own default. Typing `--model`
+  on an interactive launch behaves as before, and a `floor` still refuses a
+  model below it. Without a policy for that CLI, `ak run <kind> --with` takes
+  the CLI's own model option. Adding `model_flag` to its table in
+  `providers.toml` makes the policy apply.
 - **The CLI's own model picker** (a `/model` command inside the session) is
   outside what `ak` launches. The policy holds at launch only.
 - **Names `ak` does not ship.** The kit writes no Codex or Grok model names for
