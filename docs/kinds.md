@@ -19,9 +19,9 @@ resolves them. No CLI is named in the dispatcher's code.
 | `qwen` | `qwen` (Qwen Code) | `qwen-local` | `QWEN_HOME` |
 
 Kind names equal Herdr's `--kind` values, so a kind is also what you pass to
-`herdr agent start --kind`. `antigravity` is the exception: Herdr has no
-agent kind for it yet, so it has no `herdr_kind` and no Herdr hooks; the
-same holds for `qwen`.
+`herdr agent start --kind`. `antigravity` is the exception: Herdr 0.9.5 calls
+it `agy`. It and `qwen` can be started there, but have no `herdr_kind` in the
+kit yet: no Herdr hooks and no restore as `ak <kind> @profile`.
 
 `isolation = "home"` (with `home_dir`, one dot-directory of HOME) is for a CLI
 that keeps its state in that directory and offers no variable to move it:

@@ -66,7 +66,7 @@ depends on its plan and region, which only a real request shows.
 | `--seconds N` | the length to aim for, up to 180 |
 | `--voice NAME`, `--lang CODE` | a catalog or saved voice, and the language |
 | `--new-voice` | allow the agent to create and save **one** voice in the account. Without it a request that would need one is `blocked` |
-| `--overwrite`, `--skip-existing` | replace existing files; or do nothing when all of them are there and valid |
+| `--overwrite`, `--skip-existing` | replace existing files; or keep the valid ones and make only what is missing |
 | `--prompt-file FILE`, `-- -` | the brief from a file, or from stdin |
 | `--timeout SECONDS` | default 900 for images, 1500 with audio; `0` = none |
 | `--keep` | keep the job directory of a finished image |
@@ -143,7 +143,8 @@ Codex often cannot save a clip.
 2. `ak run`'s own path starts `codex exec --json --sandbox workspace-write`
    there with the brief and fixed rules: the built-in tools only, that many
    generations, no retry, no new voice.
-3. Images are taken from the job's `delivery/` folder, or from the folder
+3. The agent can write only in the job's `work/` folder. Images are taken from
+   `work/delivery/`, or from the folder
    Codex keeps for that very session. Sounds are taken from the tool result
    in the run's event stream and downloaded.
 4. Each file is parsed, converted if needed, and moved into place whole.

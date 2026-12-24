@@ -59,7 +59,7 @@ git clone --branch v1.8.0 https://github.com/DailybotHQ/coding-agents-kit && ./c
 | `antigravity` | Antigravity CLI (`agy`); a profile's own Google login on Linux and in containers, `GEMINI_API_KEY_<SUFFIX>` on macOS and Windows | — |
 | `qwen` | Qwen Code | `qwen-local` |
 
-Kind names equal Herdr's `--kind` values (`antigravity` and `qwen` have none).
+Kind names equal Herdr's `--kind` values (except `antigravity`: Herdr calls it `agy`).
 `*-local` kinds run the CLI on a model served locally (LM Studio by default,
 Ollama, llama.cpp, vLLM): `LOCAL_LLM_MODEL` names the model, no key needed.
 
@@ -87,8 +87,6 @@ is spent (a fresh reading decides, not the agent's words), `--fallback
 KIND,KIND` adds kinds, `--owner ADDR` leases the account meanwhile. With
 `--output-format json` the envelope gains `attempts` and `failover`
 ([docs/run.md](https://github.com/DailybotHQ/coding-agents-kit/blob/main/docs/run.md)).
-Another turn of the same session: `--resume <session_id>` (the id is in the
-JSON envelope). The CLI's own options: `--with <options> -- '<prompt>'`.
 Images and audio: `ak image`, `ak audio` — the `agentkit-media` skill (`ak --skill media`).
 Several tasks at once, each in its own git worktree: `ak fanout run --tasks
 tasks.json --kind <kind> --json` — the `agentkit-orchestrate` skill
@@ -138,6 +136,11 @@ the CLI's transcript goes to stderr.
 On Windows, a program that calls ak must run the core directly —
 `py -3 <install>\lib\ak.py run …` — never `ak.cmd`: a batch file lets
 `cmd.exe` re-parse its arguments, and a prompt is untrusted text.
+
+`--resume <session_id>` sends another turn to that session, `--with <the CLI's own options> -- "<prompt>"`
+passes them through, and `ak profiles run <cli> @p -- <command>` runs any other command of the CLI. Read
+[references/headless.md](references/headless.md) before you ask another agent for work: every CLI's headless
+options, how to write the request, and answers in a fixed JSON shape.
 
 Rules for delegating: give a writing delegate its **own git worktree** as
 `--cwd` (never the tree you are editing); one writer per path; treat

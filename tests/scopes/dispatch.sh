@@ -184,10 +184,10 @@ scope_dispatch() {
 
   # The model policy (lib/models.py) on interactive launches.
   py_checks models_checks.py
-  box_new models claude grok
+  box_new models claude cline
   box_posture ask
   local policy="${BOX}/models.toml" out status
-  printf '[claude]\ndefault = "sonnet"\ndeny = ["haiku"]\n[claude.classes]\nreasoning = "opus"\nexecution = "sonnet"\n[grok]\nfloor = "4.5"\ndefault = "grok-4.6"\n' > "${policy}"
+  printf '[claude]\ndefault = "sonnet"\ndeny = ["haiku"]\n[claude.classes]\nreasoning = "opus"\nexecution = "sonnet"\n[cline]\nfloor = "4.5"\ndefault = "grok-4.6"\n' > "${policy}"
   out="$(ak AGENTKIT_MODELS="${policy}" -- claude --class reasoning)"
   expect_eq "models: ak claude --class reasoning launches the class's model" "$(grammar_argv "${out}")" "--model|opus"
   out="$(ak AGENTKIT_MODELS="${policy}" -- claude)"
@@ -197,8 +197,8 @@ scope_dispatch() {
   out="$(ak AGENTKIT_MODELS="${policy}" -- claude --model haiku)"; status=$?
   expect_eq "models: a denied model is refused (exit 2) and the CLI never starts" "${status}:$(printf '%s' "${out}" | grep -c '^CLI=')" "2:0"
   expect_has "models: ... naming the policy" "${out}" "denied by the model policy for claude"
-  out="$(ak AGENTKIT_MODELS="${policy}" -- grok)"; status=$?
-  expect_eq "models: a grok policy is refused while ak knows no grok model flag; the CLI never starts" \
+  out="$(ak AGENTKIT_MODELS="${policy}" -- cline)"; status=$?
+  expect_eq "models: a cline policy is refused while ak knows no cline model flag; the CLI never starts" \
     "${status}:$(printf '%s' "${out}" | grep -c '^CLI=')" "2:0"
   out="$(ak AGENTKIT_MODELS="${policy}" -- claude --class thinking)"; status=$?
   expect_eq "models: an unknown class is a usage error" "${status}" 2

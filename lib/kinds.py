@@ -230,7 +230,8 @@ class Model(object):
             for problem in media_problems(cli.get("media", {}), roots):
                 bad("%s.media%s" % (where, problem))
             for field, value in (("ask", cli.get("ask", [])), ("ask_conflicts", cli.get("ask_conflicts", [])),
-                                 ("run.ask", run.get("ask", [])), ("ask_value_opts", cli.get("ask_value_opts", []))):
+                                 ("run.ask", run.get("ask", [])), ("ask_value_opts", cli.get("ask_value_opts", [])),
+                                 ("run.own", run.get("own", []))):
                 if not isinstance(value, list) or not all(isinstance(v, str) and v and "{" not in v for v in value):
                     bad("%s.%s: must be a list of literal arguments" % (where, field))
             ask_values = cli.get("ask_values", {})

@@ -144,6 +144,10 @@ so on stderr). With herdr-peers, the lead sends each lane one ask and gets
 one reply (depth 1, at most 4 lanes at once). See [Profiles → Herdr](profiles.md#herdr)
 for the state hooks.
 
+An open Codex lane can also be asked for an image: `ak media brief` writes the
+request and `ak media verify` checks the file
+([media](media.md#asking-a-codex-agent-that-is-already-open)).
+
 ## Deep Work Plans
 
 In a DeepWorkPlan v7 plan, the tasks marked `parallel_safe` can go to

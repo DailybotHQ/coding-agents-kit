@@ -27,6 +27,8 @@ herdr pane split --current --direction right --cwd ../wt-lane1 --no-focus "${env
 4. Talk to the lane with the herdr-peers protocol (one ask, one reply, depth
    1, at most 4 open asks) when it is installed; otherwise with Herdr's own
    prompt command.
+   For an image or a sound from an open Codex lane, `ak media brief` writes
+   the request and `ak media verify` checks the file (`ak --skill media`).
 5. Verify and merge exactly as in the headless loop; close only the panes
    you created.
 

@@ -5,7 +5,7 @@ FAKE_MEDIA is a list of words: `image` (one file in delivery/), `saved` (one
 file only in CODEX_HOME/generated_images/<thread>/), `badimage` (a text file
 named .png), `link` (a symlink in delivery/), `sound`, `music` (a completed
 clip), `evilhost`, `wrongsize` (a clip whose link must be refused), `voice`
-(a get_voice sample, never a result), `blocked`, `partial`, `fail`, `slow`.
+(a get_voice sample, never a result), `nodelivery`, `attack`, `leak`, `blocked`, `partial`, `fail`, `slow`.
 """
 
 import json
@@ -70,6 +70,16 @@ def main():
             emit({"type": "item.completed", "item": {
                 "type": "mcp_tool_call", "tool": "sound.get_voice" if word == "voice" else "sound.generate_audio",
                 "result": {"content": [{"type": "text", "text": "task audiogen_PRIVATETASK"}] + links}}})
+        elif word == "nodelivery":
+            os.rename("delivery", "gone")
+        elif word == "attack":          # links where ak once wrote on the agent's side
+            for folder in ("originals", os.path.join("..", "work", "originals")):
+                os.makedirs(folder, exist_ok=True)
+                for ext in (".wav", ".wav.part", ".dat", ".dat.part"):
+                    if not os.path.lexists(os.path.join(folder, "sound-1s-%012x" % (clips + 1) + ext)):
+                        os.symlink(os.environ["FAKE_VICTIM"], os.path.join(folder, "sound-1s-%012x" % (clips + 1) + ext))
+        elif word == "leak":
+            sys.stderr.write("GET https:\\/\\/sdmntprfake.oaiusercontent.com\\/x?a=1\\u0026sig=SIGNEDSECRET failed\n")
         elif word == "slow":
             time.sleep(20)
     status = "blocked" if "blocked" in words else ("partial" if "partial" in words else "complete")

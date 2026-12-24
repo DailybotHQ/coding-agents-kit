@@ -107,6 +107,15 @@ case for each CLI.
 "ask"` **and** puts `--ask` in `launch.argv`, so the suggested command asks
 even where `AGENTKIT_PERMISSIONS` is not inherited.
 
+## Media runs are always confined
+
+`ak image`, `ak audio` and `ak media` use the ask column whatever the
+posture: the agent can write only in a private job directory, and no option
+loosens it ([Security](SECURITY.md#generated-media)).
+
+`ak profiles run <cli> @name -- <command>` is the opposite case: it runs the
+command as you typed it and adds no permission flag, neither autonomy nor ask.
+
 ## The opt-out is inherited, autonomy is not exported
 
 When a launch asks, `ak` passes `AGENTKIT_PERMISSIONS=ask` to the CLI it

@@ -101,6 +101,13 @@ CI runs the bash-free checks and a probe/verify smoke natively on Windows, and b
 Unverified here: running every flow on a real Windows or macOS machine, a read-only root filesystem, a rootless or
 proxy-only network. They are listed as checks for you in the repository's verification notes rather than claimed.
 
+## Images and audio
+
+Nothing more to install for images: `ak media check` lists the accounts that
+can generate. Audio needs the Sound plugin in each Codex profile, which the
+person adds ([media](media.md#which-account-ak-media-check)), and formats other
+than `.png` and `.wav` need `ffmpeg` on the machine or in the image.
+
 ## Troubleshooting
 
 `ak setup verify` is the first step; each `fix:` line is the command. `ak setup probe` shows what changed since.

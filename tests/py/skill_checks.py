@@ -11,6 +11,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 
 ROOT = sys.argv[1]
 sys.path.insert(0, os.path.join(ROOT, "lib"))
@@ -176,7 +177,7 @@ for rel, body in [("SKILL.md", text)] + sorted(ref_texts.items()):
 check("every relative link in SKILL.md and its references resolves", not link_bad, str(link_bad))
 
 if ENTRY:
-    for ref in ("references/accounts.md", "references/usage.md"):
+    for ref in ("references/accounts.md", "references/headless.md", "references/usage.md"):
         check("skill references: %s exists and is linked from SKILL.md" % ref,
               ref in ref_texts and "](%s)" % ref in text)
     usage_ref = ref_texts.get("references/usage.md", "")
@@ -302,9 +303,53 @@ if ORCH:
     check("no autonomy flag is spelled in the skill (E006)",
           not re.search(r"--dangerously|--yolo|bypass-?permissions\b(?! acknowledgement)|--full-auto", text))
 
+if ENTRY:
+    import shlex
+    import run as headless  # noqa: E402
+
+    # Every `ak run` line of the headless guides parses, and passes what --with refuses for its CLI.
+    os.chdir(tempfile.mkdtemp())
+    for name in ("task.md", "review.md"):
+        with open(name, "w") as h:
+            h.write("a task")
+    with open("screen.png", "w") as h:
+        h.write("x")
+    guides = {"references/headless.md": ref_texts["references/headless.md"]}
+    for doc in ("docs/headless.md", "docs/agents.md", "docs/run.md"):
+        with open(os.path.join(ROOT, doc)) as h:
+            guides[doc] = h.read()
+    seen, wrong = 0, []
+    for doc, body in guides.items():
+        found = [ln for block in re.findall(r"```bash\n(.*?)```", body, re.S) for ln in block.splitlines()]
+        found += [m for m in re.findall(r"`(ak run [a-z]+ [^`]*-- [^`]*)`", body)]
+        for line in found:
+            at = line.find("ak run ")
+            if at < 0 or "$id" in line or "…" in line:
+                continue
+            line = re.split(r"\)$| \| python3|      #", line[at:].replace("$(cat answer.schema.json)", "{}"))[0].replace("<session_id>", "s-1")
+            seen += 1
+            try:
+                words = [w for w in shlex.split(line)[2:]]
+                if words[-1] == "-":
+                    words[-1] = "x"
+                opts = headless.parse(words, {"HOME": os.getcwd()})
+                headless.check_native(model.kind(opts.kind).cli, opts, False)
+            except Exception as exc:
+                if "is not a directory" not in str(exc):
+                    wrong.append((doc, line, str(exc)[:90]))
+    check("every ak run line of the headless guides is valid (%d checked)" % seen, seen > 25 and not wrong, str(wrong))
+    table = guides["docs/headless.md"]
+    for cli in model.clis:
+        run_table = model.clis[cli]["run"]
+        row = re.search(r"^\| `%s` \|(.*)$" % cli, table, re.M)
+        cells = [c.strip() for c in row.group(1).split("|")] if row else [""] * 5
+        check("docs/headless.md: %s's row is what providers.toml declares" % cli,
+              (cells[1] == "yes") == ("resume" in run_table) and (cells[2] == "yes") == ("image" in run_table)
+              and (cells[3] == "yes") == ("model_flag" in model.clis[cli]) and (cells[4] == "yes") == ("tokens" in run_table), str(cells))
+        check("references/headless.md has a row for %s" % cli, re.search(r"^\| `%s` \|" % cli, guides["references/headless.md"], re.M))
+
 if MEDIA:
     import shlex
-    import tempfile
     import media  # noqa: E402
 
     os.chdir(tempfile.mkdtemp())

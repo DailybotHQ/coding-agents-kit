@@ -50,7 +50,7 @@ ak media -o cover.png -o theme.mp3 -- "A cover and a 20-second theme for a podca
 
 - `-o` names the file; its extension is the format. `.png` and `.wav` always
   work, any other needs `ffmpeg`. An existing file is refused: `--overwrite`
-  replaces it, `--skip-existing` keeps it and makes only a missing one.
+  replaces it, `--skip-existing` keeps the valid ones and makes only what is missing.
 - `codex` and `@default` are implied. `@name` uses that account; `--pick`
   lets `ak` choose one with room.
 - `--aspect` and `--seconds` are what the generator aims for: read the real

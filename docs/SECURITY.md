@@ -215,10 +215,12 @@ accounts. The rules it teaches, and the suite checks:
 
 - **Confined, always.** The run gets the CLI's own ask flags (Codex:
   `--sandbox workspace-write`) whatever the posture, in a new `0700` job
-  directory (`<state>/media/<job>/`). There is no option to loosen it. The
-  agent never learns the destination paths.
+  directory: its working directory is `<state>/media/<job>/work/`, and what
+  `ak` itself writes (downloads, conversions, logs) is beside it, out of the
+  agent's reach. There is no option to loosen it. The agent never learns the
+  destination paths.
 - **Files, not claims.** `ak` takes only regular files from the job's
-  `delivery/` or from the Codex folder named by this run's own thread id
+  `work/delivery/` or from the Codex folder named by this run's own thread id
   (never "the newest file"), and refuses symlinks. Each one is parsed before
   it is placed, whole, and never over a file without `--overwrite`.
 - **One download host.** A sound is fetched from the link in the run's own

@@ -20,7 +20,8 @@ git clone --branch v1.8.0 https://github.com/DailybotHQ/coding-agents-kit
 ```
 
 Requirements: bash and **python3 ≥ 3.9** (standard library only). Nothing
-else; no package is downloaded.
+else; no package is downloaded. Optional: `ffmpeg`, only for `ak image` and
+`ak audio` files other than `.png` and `.wav` ([media](media.md)).
 
 What the installer does — and nothing more:
 

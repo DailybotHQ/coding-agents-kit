@@ -39,13 +39,14 @@ Everything between `--with` and the `--` before the prompt goes to the CLI
 unchanged, after `ak`'s own options:
 
 ```bash
-ak run claude @work --timeout 900 --with --effort high --max-turns 20 -- "find the race in lib/state.py"
+ak run claude @work --timeout 900 --with --effort high --max-budget-usd 2 -- "find the race in lib/state.py"
 ak run codex --with --output-schema out.schema.json -- "list the public functions"
 ```
 
 `ak` refuses there (exit 2) what it owns: the model (`--model`, `--class`),
 the output format, `--cwd`, `--timeout`, sessions, and any permission option
-the opt-out forbids. The word `--` itself cannot be one of the CLI's options.
+the opt-out forbids. The first word must be an option: for another command of
+the CLI use [`ak profiles run`](headless.md). The word `--` itself cannot be one of the CLI's options.
 
 `--image FILE` (repeatable) attaches an image, for a CLI that takes one
 headless: today Codex. For the others, name the file in the prompt. To
@@ -61,10 +62,10 @@ ak run codex --cwd ~/src/api --output-format json -- "review the last commit"   
 ak run codex --cwd ~/src/api --output-format json --resume 01a2… -- "now fix the first finding"
 ```
 
-Claude, Codex, Cursor, OpenCode, Antigravity and Qwen Code have it; for
-another CLI it is a usage error. A session belongs to one kind and one
+Every kind but Cline has it, where it is a usage error. A session belongs to one kind and one
 account, so it does not combine with `--pick`; use the same `--cwd` too.
-[Agents asking agents for work](agents.md) puts these pieces together.
+[Agents asking agents for work](agents.md) puts these pieces together, and
+[Every coding agent, headless](headless.md) lists each CLI's options.
 
 **Windows:** a program that calls `ak run` must start the python core
 directly — `py -3 <install>\lib\ak.py run …` — not `ak.cmd`. A batch file
@@ -195,7 +196,7 @@ CLI's own output (its transcript, including its JSON stream) goes to stderr.
 | `kind`, `profile`, `cwd` | what ran, where (`profile` is `@default` or `@name`) |
 | `exit` | the exit code above (same as the process's) |
 | `duration_s` | wall-clock seconds |
-| `result_text` | the agent's final answer, extracted from the CLI's JSON (Claude/Cursor/Grok `result`, Codex's last `agent_message`, OpenCode's last `text` part, Pi's last assistant message, Cline's `completion_result`, Antigravity's `response` — or its `error` when `status` is not `SUCCESS`); the raw output when the shape is not recognised |
+| `result_text` | the agent's final answer, extracted from the CLI's JSON (Claude/Cursor `result`, Grok's `text`, Codex's last `agent_message`, OpenCode's last `text` part, Pi's last assistant message, Cline's `completion_result`, Antigravity's `response` — or its `error` when `status` is not `SUCCESS`); the raw output when the shape is not recognised |
 | `cli_exit` | the CLI's own exit status (`null` when it never started; negative = killed by that signal) |
 | `truncated` | `result_text` was cut at 64 KiB, or the CLI's output exceeded the 8 MiB kept for extraction |
 | `tokens` | present on `--output-format json` runs that started (a run that never started carries `error` instead): the run's **reported** token counts `{input, output, cache_read, cache_write, total}` extracted from the CLI's own JSON per the providers.toml `run.tokens` table (Claude's `usage`, Codex's last `turn.completed`) — a field the CLI does not report stays `null`, never imputed and never summed by ak; a CLI with no `run.tokens` table reports all-null fields. Fields mean what each CLI reports: Codex's `input` **includes** its cached input (`cache_read` is a subset of it), Claude's `input` excludes cache reads and writes, and Claude reports no `total`. Only `--output-format json` envelopes carry `tokens`. Advisory per-account sums of these observed values surface in `ak usage --json` (`advisory`); runs whose counts the CLI did not report are never counted |

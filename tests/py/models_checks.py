@@ -72,7 +72,7 @@ execution = "glm-5.3-flash"
 floor = "5.1"
 default = "gpt-5.2"
 
-[grok]
+[cline]
 floor = "4.5"
 default = "grok-4.6"
 ''')
@@ -93,15 +93,15 @@ check("floor: at or above it passes; versions compare by number, not text",
 got, err = resolve("codex", "o-mini")
 check("floor: a name with no version under a floor is refused (it cannot be shown to meet it)", err and err[0] == 2, str(err))
 check("floor: a context suffix such as [1m] does not hide the version", models.version_of("glm-5.4[1m]") == (5, 4))
-got, err = resolve("grok")
-check("grok: a policy model on a CLI without a declared model flag is refused, saying why",
+got, err = resolve("cline")
+check("cline: a policy model on a CLI without a declared model flag is refused, saying why",
       got is None and err[0] == 2 and "no model_flag" in err[1], str(err))
-check("grok: an explicit --model typed by the caller keeps today's behaviour interactively",
-      resolve("grok", "grok-4.6") == ("grok-4.6", None))
-got, err = resolve("grok", "grok-4.2")
-check("grok: ... but below the floor it is refused (the floor wins over everything)", err and err[0] == 2 and "floor" in err[1], str(err))
-got, err = resolve("grok", "grok-4.6", headless=True)
-check("grok: headless, even an explicit model is refused (ak cannot pass it)", err and err[0] == 2, str(err))
+check("cline: an explicit --model typed by the caller keeps today's behaviour interactively",
+      resolve("cline", "grok-4.6") == ("grok-4.6", None))
+got, err = resolve("cline", "grok-4.2")
+check("cline: ... but below the floor it is refused (the floor wins over everything)", err and err[0] == 2 and "floor" in err[1], str(err))
+got, err = resolve("cline", "grok-4.6", headless=True)
+check("cline: headless, even an explicit model is refused (ak cannot pass it)", err and err[0] == 2, str(err))
 
 policy('[codex]\nfloor = "5.9"\ndefault = "gpt-5.10"\n')
 check("floor: 5.10 is above a 5.9 floor (numbers, not text)", resolve("codex") == ("gpt-5.10", None), str(resolve("codex")))

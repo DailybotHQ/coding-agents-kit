@@ -272,6 +272,7 @@ the threat model is [docs/SECURITY.md](docs/SECURITY.md).
 - [Profiles](docs/profiles.md) — accounts per CLI, keys per profile, Herdr hooks
 - [Permissions](docs/permissions.md) — autonomy by default, the `--ask` opt-out, the `classic` and `providers` aliases
 - [`ak run`](docs/run.md) — the headless contract, exit codes, the JSON envelope; `--pick` and `--failover`
+- [Every coding agent, headless](docs/headless.md) — each CLI's own options and commands from a script, resuming, answers in a fixed JSON shape
 - [Agents asking agents for work](docs/agents.md) — which command for which request: one answer, a conversation, media, parallel tasks, an open pane
 - [`ak image`, `ak audio`, `ak media`](docs/media.md) — generated files from a Codex account, scripts and batches, the Sound plugin per account ([schema](docs/schema/media-v1.json))
 - [`ak fanout`](docs/fanout.md) — N tasks in N git worktrees over your accounts, one result ([schema](docs/schema/fanout-v1.json))

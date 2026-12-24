@@ -32,12 +32,26 @@ options. Interface stays **1**: keys and flags are only added.
   `ak media brief` (the request for a Codex agent that is already open),
   `ak media verify` and `ak media clean`.
 - **`ak run`**: `--resume ID` (another turn of a session: Claude, Codex,
-  Cursor, OpenCode, Antigravity, Qwen Code), `--with <options> -- "<prompt>"`
+  Cursor, OpenCode, Pi, Grok, Antigravity, Qwen Code), `--with <options> -- "<prompt>"`
   (the CLI's own options), `--image FILE` (Codex), `--prompt-file FILE`; and
   `ak <kind> --headless` as another way to write `ak run <kind>`.
 - The run envelope carries `session_id` on runs that started.
-- The `agentkit-media` skill (`ak --skill media`), and
-  [Agents asking agents for work](docs/agents.md).
+- The `agentkit-media` skill (`ak --skill media`),
+  [Agents asking agents for work](docs/agents.md) and
+  [Every coding agent, headless](docs/headless.md), also as the `agentkit`
+  skill's `references/headless.md`.
+- `ak run --model` / `--class` and the model policy for Cursor, Grok and
+  Antigravity, whose CLIs now document `--model`.
+
+### Fixed
+
+- `ak run grok --output-format json` returned Grok's whole JSON as
+  `result_text`: grok 1.0.77 answers with `text` and `sessionId`. Its token
+  counts are reported too.
+- Under the opt-out, Codex's `--add-dir`, `--trust`,
+  `--dangerously-bypass-hook-trust` and `-c mcp_servers…`, `notify`, `hooks`,
+  and Qwen Code's `--allowedTools` and `--approvalMode`, are refused like the
+  other options that widen what the agent may do.
 
 ## [1.7.1] - 2026-12-17
 

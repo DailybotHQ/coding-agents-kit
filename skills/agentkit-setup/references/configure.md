@@ -33,3 +33,7 @@ Z.AI (`ZAI_CODING_API_KEY`), Azure (`AZURE_OPENAI_API_KEY` plus resource and mod
 ## Posture
 
 `[GATE: posture]` Autonomy is the kit's default. A container, VM or CI job is where it is meant to run; on a personal host recommend `AGENTKIT_PERMISSIONS=ask`. Record the choice only after they agree (a line in the env file or the container environment), then `ak setup verify --expect-posture ask|auto`.
+
+## Images and audio (optional)
+
+`ak media check` lists which Codex accounts can generate. Images need only a ChatGPT login. Audio needs the Sound plugin in each profile: the person adds it (`ak codex @work`, then `/plugins`). `ffmpeg` is needed for any format other than `.png` and `.wav`; offer it only if they want one — `[GATE: system package]`.

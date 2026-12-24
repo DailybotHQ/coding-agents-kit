@@ -90,6 +90,8 @@ class Options(object):
         self.prompt_file = None  # --prompt-file FILE: the prompt, instead of the words after --
         self.extra = []         # --with ...: the CLI's own options, passed as given
         self.sink = None        # where the CLI's stdout goes while captured (default: our stderr)
+        self.private = False    # a media job: never moves on once an agent started, never marks its directory trusted
+        self.cancelled = None   # a callable: was the caller told to stop before the CLI started
         self.errsink = None     # the CLI's stderr, when not ours (ak media keeps it in the job)
 
 
@@ -300,6 +302,8 @@ def extract(extractor, stdout):
             if "result" in ev and isinstance(ev["result"], str):
                 text = ev["result"]
                 error = bool(ev.get("is_error")) or ev.get("subtype", "success") not in ("success",)
+            elif isinstance(ev.get("text"), str) and isinstance(ev.get("sessionId"), str):
+                text = ev["text"]           # Grok since 1.0.77: one object {text, sessionId, usage, ...}
     elif extractor == "antigravity-json":
         # agy -p --output-format json: one object {conversation_id, status,
         # response, error?}; status is SUCCESS or a failure state.
@@ -443,6 +447,8 @@ def execute(prep, argv, opts, cwd):
             pass
     pump = None
     try:
+        if opts.cancelled and opts.cancelled():
+            raise AkError("cancelled before the run started", EXIT_CANCELLED)
         try:
             proc = subprocess.Popen(argv, cwd=cwd, env=prep.env, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE if capture else None, stderr=opts.errsink, **popen_kw)
@@ -514,7 +520,9 @@ def build_argv(prep, opts, cwd):
     for path in opts.images:
         ctx.specials["file"] = path
         images += ctx.expand_list(run["image"])
-    return [prep.exe] + list(template[:lead]) + images + opts.extra + ctx.expand_list(template[lead:], segments)
+    if template[lead] == "{prompt}":        # Cline: the prompt is a bare word up front; options go after it
+        lead += 1
+    return [prep.exe] + ctx.expand_list(template[:lead], segments) + images + opts.extra + ctx.expand_list(template[lead:], segments)
 
 
 def check_native(cli, opts, auto):
@@ -524,13 +532,24 @@ def check_native(cli, opts, auto):
                       "name the file's path in the prompt instead" % cli["name"], EXIT_USAGE)
     if opts.images and opts.resume:
         raise AkError("--image starts a new session; with --resume, name the file's path in the prompt", EXIT_USAGE)
-    owned = {"--model": "--model or --class", cli.get("model_flag", "--model"): "--model or --class"}
+    # A CLI without a declared model flag takes its model here: a policy that
+    # restricts it has already refused the run (models.resolve).
+    owned = dict((f, "--model or --class, before --with") for f in ("--model", cli["model_flag"])) if "model_flag" in cli else {}
     for flag in cli["run"]["json"][:1] + ["--output-format"]:
         owned[flag] = "--output-format, before --with"
     for flag in ("--pick", "--timeout", "--cwd", "--resume", "--image", "--prompt-file", "--ask", "--auto"):
         owned[flag] = "%s, before --with" % flag
+    for flag in cli["run"].get("own", []):
+        owned[flag] = "options (--resume, --cwd, --image, --timeout), before --with"
+    for args in cli.get("session", {}).values():
+        for flag in args if isinstance(args, list) else []:
+            if flag.startswith("-"):
+                owned[flag.partition("=")[0]] = "--resume, before --with"
+    if opts.extra and not opts.extra[0].startswith(("-", "@")):
+        raise AkError("--with takes the CLI's options; '%s' is a command or a word. Another command of the CLI: "
+                      "ak profiles run %s @profile -- ..." % (opts.extra[0], cli["name"].lower().split()[0]), EXIT_USAGE)
     for tok in opts.extra:
-        name = tok.partition("=")[0]
+        name = launch._normal(cli, tok).partition("=")[0]
         short = tok[:2] if len(tok) > 2 and tok[0] == "-" and tok[1] != "-" else None
         hit = name if name in owned else (short if short in owned else None)
         if hit:
@@ -657,7 +676,7 @@ def _attempt(model, opts, env, cwd, kind_name, profile_token, seen):
             how = "ak %s%s (it asks you to log in)" % (prep.kind.name, " " + profile_label if prep.profile else "")
         raise AkError("%s is not logged in for %s. Log in once with: %s"
                       % (prep.kind.cli["name"], profile_label, how), EXIT_NOT_READY)
-    if trust.requested(opts.trust_cwd, env):
+    if not opts.private and trust.requested(opts.trust_cwd, env):
         trust.mark(prep, cwd)
     launch.finish_env(model, prep)
     argv = build_argv(prep, opts, cwd)
@@ -872,7 +891,7 @@ def _run_picked(model, opts, env, cwd):
                 break
             if result["code"] == EXIT_NOT_READY:
                 reason = REASON_NOT_READY
-            elif result["code"] in (EXIT_AGENT_FAILED, EXIT_TIMEOUT) and _spent(model, env, kind_name, cand["profile"]):
+            elif not opts.private and result["code"] in (EXIT_AGENT_FAILED, EXIT_TIMEOUT) and _spent(model, env, kind_name, cand["profile"]):
                 reason = REASON_SPENT
             else:
                 break                               # not a trigger: an ordinary result, good or bad

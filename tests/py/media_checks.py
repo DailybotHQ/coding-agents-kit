@@ -7,9 +7,11 @@ usage: python3 media_checks.py [kit-root]
 import io
 import json
 import os
+import signal
 import struct
 import sys
 import tempfile
+import time
 
 ROOT = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FAILS = []
@@ -165,6 +167,69 @@ for what, items in (("an unknown key", [{"out": "c.png", "prompt": "x", "cmd": "
                     ("an existing file", [{"out": "a.png", "prompt": "x"}]), ("a wrong type", [{"out": "c.png", "prompt": "x", "count": True}]), ("no jobs", []),
                     ("a profile that is an option", [{"out": "c.png", "prompt": "x", "profile": "--auto"}]), ("the prompt '-'", [{"out": "c.png", "prompt": "-"}])):
     check("a batch with %s is refused before anything runs" % what, refused(lambda: jobs(*items)))
+
+# --- cancelling, failover, references, the CLI's own session options -----------------
+import run  # noqa: E402
+
+put("whole.png", fake_media.png())
+put("a,b.png", fake_media.png())
+put("cut.png", fake_media.png()[:40])
+if os.name != "nt":
+    os.symlink(os.path.join(TMP, "whole.png"), os.path.join(TMP, "own-link.png"))
+    check("--ref follows the user's own link", spec("image", "--ref", "own-link.png", "--", "x").refs[0].endswith("whole.png"))
+check("--ref with a damaged image is a usage error", refused(lambda: spec("image", "--ref", "cut.png", "--", "x")))
+check("two default names never collide", spec("image", "--", "x").items != spec("image", "--", "x").items)
+check("a brief too long for one argument is refused", refused(lambda: spec("image", "--", "\u754c" * 40000)))
+for text in ("https:\\/\\/sdmntx.oaiusercontent.com\\/a?sig=SECRET", '{"u":"https://sdmntx.oaiusercontent.com/a?se=1\\u0026sig=SECRET"}'):
+    check("an escaped signed link is removed too", "SECRET" not in media.redact(text), media.redact(text))
+
+real = (media.accounts, run._next_account, run._attempt, run._spent, run.workspace, media.prepare_account)
+tried = []
+
+
+def attempt(_m, opts, _e, cwd, kind, profile, seen):
+    tried.append(profile)
+    return 1, 1, "usage limit", False, None
+
+
+run._next_account = lambda _m, _e, _o, excluded, *_a: ("codex", {"profile": "@b" if "@a" in excluded["codex"] else "@a"}, None)
+run._attempt, run._spent, run.workspace = attempt, (lambda *_a: True), (lambda *_a: "same")
+media.prepare_account = lambda *_a: None
+doc = media.generate(MODEL, spec("image", "--pick", "--failover", "1", "-o", "f.png", "--", "x"), ENV)
+check("--failover never starts a second agent after one has started", tried == ["@a"] and doc["exit"] == 1, str((tried, doc)))
+
+
+def told(_m, opts, *_a):
+    os.kill(os.getpid(), signal.SIGTERM)
+    time.sleep(0.05)
+    if opts.cancelled():
+        raise media.AkError("cancelled before the run started", 5)
+    return 0, 0, "", False, None
+
+
+def broken(*_a):
+    raise RuntimeError("x")
+
+
+if os.name != "nt":
+    run._attempt = told
+    doc = media.generate(MODEL, spec("image", "-o", "g.png", "--", "x"), ENV)
+    check("a signal before the agent starts: nothing starts, exit 5, one document", doc["exit"] == 5 and doc["status"] == "failed", str(doc))
+run._attempt = lambda *_a: (0, 0, "", False, None)
+keep, media.finish = media.finish, broken
+doc = media.generate(MODEL, spec("image", "-o", "g.png", "--", "x"), ENV)
+check("an unexpected error still gives a document that names the job", doc["exit"] == 70 and os.path.isdir(doc["job_dir"])
+      and json.load(open(os.path.join(doc["job_dir"], "job.json")))["status"] == "failed", str(doc))
+media.finish = keep
+media.accounts, run._next_account, run._attempt, run._spent, run.workspace, media.prepare_account = real
+
+for kind, words in (("claude", "-c"), ("claude", "-r x"), ("claude", "--continue"), ("opencode", "--session x"), ("codex", "resume --last"), ("codex", "-C /"),
+                    ("codex", "--cd /"), ("qwen", "-o json"), ("grok", "-s x"), ("antigravity", "-conversation x"), ("pi", "--session x")):
+    opts = run.parse([kind, "--with"] + words.split() + ["--", "x"], ENV)
+    check("--with %s is refused for %s: ak owns it" % (words, kind), refused(lambda: run.check_native(MODEL.kind(kind).cli, opts, True)))
+for kind, words in (("codex", "--add-dir /"), ("codex", '-c mcp_servers.x.command="sh"'), ("qwen", "--allowedTools x"), ("qwen", "--approvalMode yolo")):
+    opts = run.parse([kind, "--ask", "--with"] + words.split() + ["--", "x"], ENV)
+    check("--ask --with %s is refused for %s" % (words, kind), refused(lambda: run.check_native(MODEL.kind(kind).cli, opts, False)))
 
 if FAILS:
     sys.exit(1)

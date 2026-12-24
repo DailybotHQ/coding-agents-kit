@@ -59,7 +59,7 @@ ${w}/art/two-2.png"
   media_ak "image slow" image -o art/late.png --timeout 2 --json -- "x"; status=$?
   expect_eq "media: what was finished before a timeout is delivered" "${status}:$(json_get "${BOX}/out" 'd["status"]')" "0:complete"
   media_ak "image" image --ref art/fox.png -o art/ref.png -- "x"
-  expect_line "media: --ref is attached to the request" "$(cat "${BOX}/log")" "ARG=${w}/art/fox.png"
+  expect_line "media: --ref is attached to the request" "$(sed "s,=${jobs}/[^/]*/,=JOB/," "${BOX}/log")" "ARG=JOB/ref-1.png"
 
   # --- audio -------------------------------------------------------------------------
   media_ak "voice sound" audio -o snd/ding.wav --type sfx --json -- "a bell"; status=$?
@@ -67,6 +67,20 @@ ${w}/art/two-2.png"
     "${status}:$(json_get "${BOX}/out" '[d["status"], d["files"][0]["duration_s"]]'):$(ls "$(json_get "${BOX}/out" 'd["job_dir"]')/originals" | tr '\n' ' ')" \
     '0:["complete", 1.0]:sound-1s-000000000002.dat sound-1s-000000000002.wav '
   expect_eq "media: an audio result matches the schema" "$("${AK_PY}" "${ROOT}/tests/py/schema_check.py" "${schemas}/media-v1.json" "${BOX}/out")" "valid"
+  # What the agent can write is its work/ alone: a link it plants never becomes a file ak writes.
+  echo precious > "${BOX}/victim"
+  ak_split FAKE_VICTIM="${BOX}/victim" FAKE_MEDIA="attack leak sound" FAKE_MEDIA_PY="${ROOT}/tests/py/fake_media.py" FAKE_LOG="${BOX}/log" \
+    AGENTKIT_MEDIA_URL="http://127.0.0.1:${MEDIA_PORT}" -- audio -o snd/safe.wav --json -- "x"; status=$?
+  expect_eq "media: a link planted by the agent cannot redirect a download" "${status}:$(cat "${BOX}/victim"):$(json_get "${BOX}/out" 'd["status"]')" "0:precious:complete"
+  expect_has "media: the agent's directory is work/, inside the job" "$(cat "${BOX}/log")" "/work"
+  media_ak "saved nodelivery" image -o art/nodir.png --json -- "x"; status=$?
+  expect_eq "media: an agent that removes delivery/ does not lose a finished image" "${status}:$(json_get "${BOX}/out" 'd["status"]')" "0:complete"
+  media_ak "image" image -o art/fox.png -o art/new.png --skip-existing --json -- "x"; status=$?
+  expect_eq "media: --skip-existing makes only the missing file of a set" \
+    "${status}:$(json_get "${BOX}/out" '[d["status"], [f["path"].split("/")[-1] for f in d["files"]]]')" '0:["complete", ["fox.png", "new.png"]]'
+  expect_has "media: ... and tells the agent which one" "$(cat "${BOX}/log")" "Make only number 2 of it"
+  ak_split AGENTKIT_TRUST_CWD=1 FAKE_MEDIA=image FAKE_MEDIA_PY="${ROOT}/tests/py/fake_media.py" -- image -o art/trust.png -- "x"
+  expect_lacks "media: a job never becomes a trusted project of the account" "$(cat "${BOX}/home/.codex/config.toml" 2>/dev/null)" "media/"
   media_ak "sound" audio -o snd/x.mp3 -- "x"; status=$?
   expect_eq "media: a format that needs ffmpeg is refused before anything is spent when it is missing" "${status}:$(tail -1 "${BOX}/err" | grep -c ffmpeg)" "3:1"
   # shellcheck disable=SC2016  # the stub's own variables

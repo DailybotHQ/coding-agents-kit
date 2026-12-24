@@ -4,6 +4,10 @@ Read this when the user wants a second account of a CLI, asks which accounts
 exist, hits a login or key error on a profile, or wants a profile removed.
 For quota and choosing an account, read [usage.md](usage.md).
 
+Images and audio come from Codex accounts: `ak media check` says which are
+ready. Audio needs the Sound plugin once per profile, added by the user
+(`ak --skill media`).
+
 ## The model
 
 An **account** is one CLI (or provider) × one profile.

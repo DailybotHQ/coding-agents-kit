@@ -180,6 +180,7 @@ if [ "${FAKE_MODE:-}" = headless ]; then
       ;;
     pi)
       if fake_has json "$@"; then
+        printf '{"type":"session","version":3,"id":"fake-pi"}\n'
         printf '{"type":"agent_start"}\n'
         printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]}}\n' "${text}"
         printf '{"type":"agent_end"}\n'
@@ -210,7 +211,8 @@ if [ "${FAKE_MODE:-}" = headless ]; then
       ;;
     grok)
       if fake_has json "$@"; then
-        printf '{"type":"result","is_error":%s,"result":"%s"}\n' "${err}" "${text}"
+        # grok 1.0.77: one pretty-printed object, no `result`.
+        printf '{\n  "text": "%s",\n  "stopReason": "end_turn",\n  "sessionId": "fake-grok",\n  "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}\n}\n' "${text}"
       else
         printf '%s\n' "${FAKE_RESULT:-fake answer}"
       fi

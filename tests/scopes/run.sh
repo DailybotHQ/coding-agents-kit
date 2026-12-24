@@ -256,7 +256,7 @@ run_failover() {
   ak_split "${base[@]}" AGENTKIT_MODELS="${policy}" -- run claude --pick --model haiku --cwd "${repo}" --output-format json -- "do it"; status=$?
   expect_eq "run models: a denied model is exit 2 before any attempt; the CLI never starts" \
     "${status}:$(json_get "${BOX}/out" '[d["exit"], "attempts" in d]'):$(grep -c '^CLI=' "${BOX}/log")" "2:[2, false]:0"
-  ak_split "${base[@]}" AGENTKIT_MODELS="${policy}" -- run grok --model grok-4.6 -- "do it"; status=$?
+  ak_split "${base[@]}" AGENTKIT_MODELS="${policy}" -- run cline --model grok-4.6 -- "do it"; status=$?
   expect_eq "run models: headless, a model for a CLI whose model flag ak does not know is a usage error" "${status}" 2
   ak_split "${base[@]}" -- run claude @a --cwd "${repo}" --output-format json -- "do it"
   expect_lacks "run models: without a policy file no model is added" "$(logged_argv)" "--model"
@@ -400,8 +400,10 @@ scope_run() {
 
   # --- the CLI's own options, attachments, a brief in a file, another turn --------
   rm -f "${BOX}/log"
-  ak_split FAKE_LOG="${BOX}/log" -- run claude --cwd "${p}" --with --effort high --max-turns 3 -- "x"
-  expect_eq "--with hands the CLI its own options, before the prompt" "${?}:$(logged_argv)" "0:--effort|high|--max-turns|3|-p|x|--permission-mode|default"
+  ak_split FAKE_LOG="${BOX}/log" -- run claude --cwd "${p}" --with --effort high --max-budget-usd 3 -- "x"
+  expect_eq "--with hands the CLI its own options, before the prompt" "${?}:$(logged_argv)" "0:--effort|high|--max-budget-usd|3|-p|x|--permission-mode|default"
+  ak_split FAKE_LOG="${BOX}/log" -- run cline --cwd "${p}" --with --verbose -- "x"
+  expect_has "--with: Cline's bare prompt stays in front of the options" "$(logged_argv)" "x|--verbose|"
   rm -f "${BOX}/log"
   ak_split FAKE_LOG="${BOX}/log" -- codex --headless --cwd "${p}" --with -c 'a="b c"' -- "x"
   expect_eq "ak <kind> --headless is ak run <kind>; a subcommand's options go after it" "${?}:$(logged_argv)" "0:exec|-c|a=\"b c\"|-C|${p}|--sandbox|workspace-write|x"
@@ -427,15 +429,17 @@ scope_run() {
     "cursor|--resume=s-1|-p|x|--trust"
     "opencode|run|--session|s-1|x"
     "antigravity|--conversation|s-1|-p|x"
+    "pi|--session|s-1|-p|x"
+    "grok|--resume|s-1|-p|x|--cwd|${p}|--permission-mode|default"
   )
   for row in "${resumes[@]}"; do
     rm -f "${BOX}/log"
     ak_split FAKE_LOG="${BOX}/log" -- run "${row%%|*}" --cwd "${p}" --resume s-1 -- "x"
     expect_eq "ak run ${row%%|*} --resume continues that session" "$(logged_argv)" "${row#*|}"
   done
-  ak_split -- run pi --cwd "${p}" --resume s-1 -- "x"; status=$?
+  ak_split -- run cline --cwd "${p}" --resume s-1 -- "x"; status=$?
   expect_eq "--resume on a CLI without headless resume is a usage error" "${status}" 2
-  for row in "claude|fake-session" "codex|fake-thread" "antigravity|fake-conv" "pi|null"; do
+  for row in "claude|fake-session" "codex|fake-thread" "antigravity|fake-conv" "pi|fake-pi" "grok|fake-grok" "cline|null"; do
     ak_split FAKE_MODE=headless -- run "${row%%|*}" --cwd "${p}" --output-format json -- "q"
     expect_eq "${row%%|*}'s envelope carries the session to resume (${row#*|})" "$(envelope_field 'd["session_id"]')" "${row#*|}"
   done
