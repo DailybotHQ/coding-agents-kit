@@ -75,6 +75,8 @@ pick = ["--resume"]
 argv = ["{provider}", "-p", "{prompt}", "{json}", "{auto}"]
 json = ["--output-format", "json"]
 result = "json-result"
+resume = ["{provider}", "--resume", "{id}", "-p", "{prompt}", "{json}", "{auto}"]
+session = "session_id"
 [clis.claude.run.tokens]
 # `ak run --json` reports the run's token counts from the CLI's own JSON
 # result - reported values only: a field the CLI does not report stays null
@@ -178,6 +180,9 @@ last = "continue"
 argv = ["exec", "{provider}", "{json}", "-C", "{cwd}", "{auto}", "{prompt}"]
 json = ["--json"]
 result = "codex-jsonl"
+resume = ["exec", "{provider}", "-C", "{cwd}", "{auto}", "resume", "{json}", "{id}", "{prompt}"]
+session = "thread_id"
+image = ["-i", "{file}"]
 # `codex exec` takes no --ask-for-approval: a headless ask run pins only the sandbox.
 ask = ["--sandbox", "workspace-write"]
 [clis.codex.run.tokens]
@@ -191,6 +196,19 @@ output = "usage.output_tokens"
 cache_read = "usage.cached_input_tokens"
 cache_write = "usage.cache_write_input_tokens"
 total = "usage.total_tokens"
+
+# What this CLI can generate with its own login (`ak image`, `ak audio`,
+# `ak media`; docs/media.md). `needs`: files whose presence shows the account
+# has the tool ({root}:{glob}); `args`: extra headless arguments of the job.
+[clis.codex.media.image]
+collector = "codex-images"
+args = ["--skip-git-repo-check"]
+
+[clis.codex.media.audio]
+collector = "codex-sound"
+args = ["--skip-git-repo-check"]
+needs = ["home:plugins/cache/*/audiogen/*/skills/generate-audio/SKILL.md"]
+fix = "install the Sound (audiogen) plugin in that account"
 
 [clis.codex.login]
 command = "codex login"
@@ -276,6 +294,8 @@ standalone = ["list"]
 argv = ["-p", "{prompt}", "{json}", "--trust", "{auto}"]
 json = ["--output-format", "json"]
 result = "json-result"
+resume = ["--resume={id}", "-p", "{prompt}", "{json}", "--trust", "{auto}"]
+session = "session_id"
 
 [clis.cursor.login]
 command = "agent login"
@@ -335,6 +355,8 @@ pick_error = "opencode has no session picker: run 'opencode session list', then:
 argv = ["run", "{provider}", "{json}", "{auto}", "{prompt}"]
 json = ["--format", "json"]
 result = "opencode-jsonl"
+resume = ["run", "--session", "{id}", "{provider}", "{json}", "{auto}", "{prompt}"]
+session = "sessionID"
 
 [clis.opencode.login]
 command = "opencode auth login"
@@ -531,6 +553,8 @@ pick_error = "agy has no conversation picker: resume one by its conversation_id 
 argv = ["-p", "{prompt}", "{json}", "{auto}"]
 json = ["--output-format", "json"]
 result = "antigravity-json"
+resume = ["--conversation", "{id}", "-p", "{prompt}", "{json}", "{auto}"]
+session = "conversation_id"
 
 [clis.antigravity.login]
 command = "agy"
@@ -612,6 +636,8 @@ pick = ["--resume"]
 argv = ["{provider}", "{json}", "{auto}", "-p", "{prompt}"]
 json = ["--output-format", "json"]
 result = "json-result"
+resume = ["{provider}", "--resume", "{id}", "{json}", "{auto}", "-p", "{prompt}"]
+session = "session_id"
 [clis.qwen.run.tokens]
 # `-o json` prints one JSON array of every message; the last `result`
 # message carries the run's usage (Claude's field names).

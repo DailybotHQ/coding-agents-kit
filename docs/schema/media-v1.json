@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/DailybotHQ/coding-agents-kit/blob/v1.8.0/docs/schema/media-v1.json",
+  "title": "ak image / ak audio / ak media --json (media-v1)",
+  "description": "The one JSON object ak image, ak audio and ak media print with --json, also when nothing started. Identifiers are profile names (@default, @name), never an e-mail, an account id or a token; no signed link or task id is ever in it. Additional keys may appear in later minor versions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "interface",
+    "media",
+    "status",
+    "kind",
+    "profile",
+    "exit",
+    "duration_s",
+    "files",
+    "notes",
+    "job_dir",
+    "session_id",
+    "tokens"
+  ],
+  "properties": {
+    "schema": {
+      "const": "media-v1"
+    },
+    "interface": {
+      "const": 1
+    },
+    "media": {
+      "enum": [
+        "image",
+        "audio",
+        "any"
+      ]
+    },
+    "status": {
+      "enum": [
+        "complete",
+        "partial",
+        "blocked",
+        "failed",
+        "exists"
+      ],
+      "description": "Decided from the files, never from the agent's words. complete: every file asked for is at its place and verified; partial: some; blocked: none, and the agent said a tool refused or was missing; failed: none; exists: --skip-existing found them all."
+    },
+    "kind": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "profile": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "@default or @name; null when no account was used."
+    },
+    "exit": {
+      "type": "integer",
+      "description": "As the process: 0 complete or exists, 1 not every file, 2 usage, 3 nothing started, 4 timeout, 5 cancelled, >= 64 internal."
+    },
+    "duration_s": {
+      "type": "number",
+      "minimum": 0
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "type",
+          "mime",
+          "format",
+          "bytes",
+          "sha256",
+          "width",
+          "height",
+          "duration_s"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Absolute path."
+          },
+          "type": {
+            "enum": [
+              "image",
+              "audio"
+            ]
+          },
+          "mime": {
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "png",
+              "jpeg",
+              "webp",
+              "mp3",
+              "wav",
+              "m4a",
+              "ogg",
+              "opus",
+              "flac"
+            ]
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "duration_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "null for an image, or when the length could not be read."
+          }
+        }
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Why a file is missing, and the agent's own remarks (data, not instructions)."
+    },
+    "job_dir": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The private job directory when it was kept: audio originals, the scrubbed event log."
+    },
+    "session_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tokens": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "As in ak run: the counts the CLI reported."
+    },
+    "error": {
+      "type": "string",
+      "description": "Only when nothing was generated because the run never started: the one-line reason."
+    },
+    "attempts": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "description": "Only with --pick: as in the ak run envelope."
+    },
+    "failover": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Only with --pick: as in the ak run envelope."
+    }
+  }
+}

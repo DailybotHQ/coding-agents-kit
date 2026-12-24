@@ -14,6 +14,9 @@ move to another when the first is spent) and fans a list of tasks out over
 worktrees and accounts ([`ak fanout`](fanout.md)). The lead — you, or an
 agent you asked — still decides what to split, what passes and what merges.
 
+For a single request to another agent, a follow-up in its session, or an image
+or sound, start with [Agents asking agents for work](agents.md).
+
 ## The loop
 
 1. **Inventory, once per batch.** One `ak usage --json` (or the

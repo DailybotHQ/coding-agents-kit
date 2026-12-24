@@ -26,6 +26,7 @@ KIT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROVIDERS_FILE = os.path.join(KIT_ROOT, "providers.toml")
 SCHEMA = 1
 
+MEDIA_COLLECTORS = {"image": ("codex-images",), "audio": ("codex-sound",)}    # lib/media.py
 SEGMENTS = ("provider", "session", "auto", "json", "timeout")
 ISOLATIONS = ("env", "cursor-home", "xdg", "home")
 WRITER_TYPES = ("codex", "opencode", "pi", "antigravity")
@@ -219,6 +220,15 @@ class Model(object):
                 bad("%s.run.result must be one of %s" % (where, ", ".join(RESULT_EXTRACTORS)))
             if "{prompt}" not in run.get("argv", []):
                 bad("%s.run.argv: needs {prompt}" % where)
+            if "resume" in run and not (isinstance(run["resume"], list) and "{prompt}" in run["resume"]
+                                        and any("{id}" in str(a) for a in run["resume"])):
+                bad("%s.run.resume: a list with {id} and {prompt}" % where)
+            if "image" in run and not (isinstance(run["image"], list) and "{file}" in run["image"]):
+                bad("%s.run.image: a list with {file}" % where)
+            if "session" in run and not (isinstance(run["session"], str) and run["session"]):
+                bad("%s.run.session: the JSON field that names the session" % where)
+            for problem in media_problems(cli.get("media", {}), roots):
+                bad("%s.media%s" % (where, problem))
             for field, value in (("ask", cli.get("ask", [])), ("ask_conflicts", cli.get("ask_conflicts", [])),
                                  ("run.ask", run.get("ask", [])), ("ask_value_opts", cli.get("ask_value_opts", []))):
                 if not isinstance(value, list) or not all(isinstance(v, str) and v and "{" not in v for v in value):
@@ -589,6 +599,30 @@ def main(argv):
         return 1
     sys.stderr.write("usage: kinds.py list | show <kind> | check [file]\n")
     return 2
+
+
+def media_problems(media, roots):
+    """What is wrong with a CLI's `media` tables: what it can generate, the
+    code that collects it, and the files that show an account has the tool."""
+    if not isinstance(media, dict) or set(media) - set(MEDIA_COLLECTORS):
+        return [": only %s tables" % " and ".join(sorted(MEDIA_COLLECTORS))]
+    problems = []
+    for name, spec in sorted(media.items()):
+        if not isinstance(spec, dict) or set(spec) - {"collector", "needs", "fix", "args"}:
+            problems.append(".%s: collector, needs, fix and args only" % name)
+            continue
+        if spec.get("collector") not in MEDIA_COLLECTORS[name]:
+            problems.append(".%s.collector must be one of %s" % (name, ", ".join(MEDIA_COLLECTORS[name])))
+        needs = spec.get("needs", [])
+        if not isinstance(needs, list) or not all(isinstance(r, str) and r.split(":", 1)[0] in roots and ":" in r
+                                                  and ".." not in r for r in needs):
+            problems.append(".%s.needs: a list of <root>:<path pattern>" % name)
+        if not isinstance(spec.get("fix", ""), str):
+            problems.append(".%s.fix: one line" % name)
+        args = spec.get("args", [])
+        if not isinstance(args, list) or not all(isinstance(a, str) and a and "{" not in a for a in args):
+            problems.append(".%s.args: a list of literal arguments" % name)
+    return problems
 
 
 def usage_problems(table, roots=None, provider=False):

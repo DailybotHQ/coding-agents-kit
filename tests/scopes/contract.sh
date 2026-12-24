@@ -106,8 +106,8 @@ scope_contract() {
 
   # §2.1 ak run: exit codes and envelope keys.
   ak_split FAKE_MODE=headless -- run claude --output-format json -- x
-  expect_eq "§2.1 ak run --output-format json: exactly the frozen keys plus the additive tokens (1.5.0)" \
-    "$(json_get "${BOX}/out" 'sorted(d)')" '["cli_exit", "cwd", "duration_s", "exit", "interface", "kind", "profile", "result_text", "tokens", "truncated"]'
+  expect_eq "§2.1 ak run --output-format json: exactly the frozen keys plus the additive tokens (1.5.0) and session_id (1.8.0)" \
+    "$(json_get "${BOX}/out" 'sorted(d)')" '["cli_exit", "cwd", "duration_s", "exit", "interface", "kind", "profile", "result_text", "session_id", "tokens", "truncated"]'
   check "§2.1 ak run exit codes 0 1 2 3 4 5 and >= 64 are defined" "${AK_PY}" -c '
 import sys; sys.path.insert(0, sys.argv[1] + "/lib"); import common as c
 assert (c.EXIT_OK, c.EXIT_AGENT_FAILED, c.EXIT_USAGE, c.EXIT_NOT_READY, c.EXIT_TIMEOUT, c.EXIT_CANCELLED) == (0, 1, 2, 3, 4, 5)
@@ -150,7 +150,7 @@ assert c.EXIT_INTERNAL >= 64' "${ROOT}"
 
   # Identifiers and closed sets are stated where consumers read them.
   local name
-  for name in capacity-v1 leases-v1 pick-v1 pick-v2 sessions-v1 usage-v1 fanout-v1 run-envelope-v1; do
+  for name in capacity-v1 leases-v1 pick-v1 pick-v2 sessions-v1 usage-v1 fanout-v1 run-envelope-v1 media-v1 media-accounts-v1 media-batch-v1; do
     check "§3 docs/schema/${name}.json says its identifiers are profile names" \
       grep -q "Identifiers are profile names" "${ROOT}/docs/schema/${name}.json"
   done

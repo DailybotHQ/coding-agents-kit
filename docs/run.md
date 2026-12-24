@@ -2,6 +2,7 @@
 
 ```
 ak run <kind> [@profile] [--cwd DIR] [--timeout SECONDS] [--output-format text|json] [--ask | --auto] [--trust-cwd] -- "<prompt>"
+ak run <kind> [@profile] [--resume ID] [--image FILE]... [--prompt-file FILE] [the same options] [--with <the CLI's own options>] -- "<prompt>"
 ak run <kind> --pick [--failover N] [--fallback KIND,KIND] [--owner ADDR] [--exclude @profile]... [--only @a,@b] [the same options] -- "<prompt>"
 ```
 
@@ -14,6 +15,10 @@ exit codes) is [Orchestration](orchestration.md).
 
 - Words after `--` are joined with spaces into one prompt; `-- -` reads the
   prompt from stdin.
+- `--prompt-file FILE` reads the prompt from a file instead (then without
+  `--`).
+- `ak <kind> [@profile] --headless …` is the same command, for those who
+  think of the kind first: `ak claude @work --headless -- "<prompt>"`.
 - `@profile` (or `AGENTKIT_PROFILE`) must already exist: `ak run` never asks
   questions and never creates a profile.
 - Like every launch, a run adds the CLI's autonomy flag by default.
@@ -27,6 +32,39 @@ exit codes) is [Orchestration](orchestration.md).
   profile's own config first, so a new account does not stop at its CLI's
   folder-trust screen ([Permissions → Trusting the launch folder](permissions.md#trusting-the-launch-folder---trust-cwd)).
   Opt-in only.
+
+## The CLI's own options: `--with`
+
+Everything between `--with` and the `--` before the prompt goes to the CLI
+unchanged, after `ak`'s own options:
+
+```bash
+ak run claude @work --timeout 900 --with --effort high --max-turns 20 -- "find the race in lib/state.py"
+ak run codex --with --output-schema out.schema.json -- "list the public functions"
+```
+
+`ak` refuses there (exit 2) what it owns: the model (`--model`, `--class`),
+the output format, `--cwd`, `--timeout`, sessions, and any permission option
+the opt-out forbids. The word `--` itself cannot be one of the CLI's options.
+
+`--image FILE` (repeatable) attaches an image, for a CLI that takes one
+headless: today Codex. For the others, name the file in the prompt. To
+**generate** images or audio use [`ak image` and `ak audio`](media.md).
+
+## Another turn: `--resume`
+
+The JSON envelope carries `session_id`. `--resume ID` sends the next prompt
+to that session:
+
+```bash
+ak run codex --cwd ~/src/api --output-format json -- "review the last commit"      # ... "session_id": "01a2…"
+ak run codex --cwd ~/src/api --output-format json --resume 01a2… -- "now fix the first finding"
+```
+
+Claude, Codex, Cursor, OpenCode, Antigravity and Qwen Code have it; for
+another CLI it is a usage error. A session belongs to one kind and one
+account, so it does not combine with `--pick`; use the same `--cwd` too.
+[Agents asking agents for work](agents.md) puts these pieces together.
 
 **Windows:** a program that calls `ak run` must start the python core
 directly — `py -3 <install>\lib\ak.py run …` — not `ak.cmd`. A batch file
@@ -147,7 +185,8 @@ CLI's own output (its transcript, including its JSON stream) goes to stderr.
 ```json
 {"interface": 1, "kind": "claude", "profile": "@default", "cwd": "/repo",
  "exit": 0, "duration_s": 41.207, "result_text": "Done: …", "cli_exit": 0, "truncated": false,
- "tokens": {"input": 1204, "output": 356, "cache_read": 0, "cache_write": 256, "total": null}}
+ "tokens": {"input": 1204, "output": 356, "cache_read": 0, "cache_write": 256, "total": null},
+ "session_id": "5f0c…"}
 ```
 
 | Field | Meaning |
@@ -160,6 +199,7 @@ CLI's own output (its transcript, including its JSON stream) goes to stderr.
 | `cli_exit` | the CLI's own exit status (`null` when it never started; negative = killed by that signal) |
 | `truncated` | `result_text` was cut at 64 KiB, or the CLI's output exceeded the 8 MiB kept for extraction |
 | `tokens` | present on `--output-format json` runs that started (a run that never started carries `error` instead): the run's **reported** token counts `{input, output, cache_read, cache_write, total}` extracted from the CLI's own JSON per the providers.toml `run.tokens` table (Claude's `usage`, Codex's last `turn.completed`) — a field the CLI does not report stays `null`, never imputed and never summed by ak; a CLI with no `run.tokens` table reports all-null fields. Fields mean what each CLI reports: Codex's `input` **includes** its cached input (`cache_read` is a subset of it), Claude's `input` excludes cache reads and writes, and Claude reports no `total`. Only `--output-format json` envelopes carry `tokens`. Advisory per-account sums of these observed values surface in `ak usage --json` (`advisory`); runs whose counts the CLI did not report are never counted |
+| `session_id` | on `--output-format json` runs that started (since 1.8.0): the session the CLI reported, for `--resume`; `null` when it reported none |
 | `error` | present only when the run never started: the one-line reason |
 | `attempts` | **only with `--pick`** (additive): one entry per attempt, in order — `kind`, `profile`, `exit`, `cli_exit`, `duration_s`, and `reason`: why the run moved on from it (`not ready`, `account spent`), `null` on the last one. Empty when no account had room. The fields above describe the last attempt |
 | `attempts[].lease` | **only with `--pick --owner`**: the lease the attempt held, `{owner, released}` — taken before the CLI started, released when the attempt ended, on every way out (success, failure, timeout, cancellation). `null` when it could not be taken: an exclusive account (Codex) leased to another owner is "not ready" and the run moves on. Two lanes with the same owner never share an exclusive account: the lease store refuses the second |

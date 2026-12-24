@@ -101,6 +101,15 @@ rather than overwritten.
 
 The key set is closed: an unknown key, a non-https URL, a template other than `{token}` in a header, an unknown adapter or a `files` entry naming an unknown root is a validation error (`python3 lib/kinds.py check`). A CLI without a table (OpenCode, Pi, Cline) reports through the provider behind each kind. Adding an adapter means a parser in `lib/usage.py`, its id in `USAGE_ADAPTERS`, a fixture and a test.
 
+## Headless extras and media, as data
+
+| Table or key | Meaning |
+|---|---|
+| `run.resume` | the argv of `ak run --resume`, with `{id}`; absent = not supported |
+| `run.session` | the field of the CLI's JSON output that holds the session id |
+| `run.image` | the arguments of one attached image, with `{file}` |
+| `[clis.<cli>.media.image]`, `[clis.<cli>.media.audio]` | what the CLI can generate with its own login ([media](media.md)): `collector` (`codex-images`, `codex-sound`: the code that finds the files), `args` (extra headless arguments), `needs` (`<root>:<glob>` files that show the account has the tool) and `fix` (what the user does when they are missing) |
+
 ## Adding a kind
 
 1. Add `[kinds.<cli>-<provider>]` (and, for a new API, `[providers.<id>]`)

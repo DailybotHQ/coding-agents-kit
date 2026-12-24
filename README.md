@@ -95,6 +95,7 @@ The same CLIs, routed to another model provider with one key per account:
 | **Several accounts** | `ak claude @work`, `ak codex @client-x`: each profile has its own login, sessions, settings and keys, side by side. |
 | **Quota of every account** | `ak usage` (or `ak status`) lists every account of every CLI in one table, `ak pick` names the one with the most room, `ak capacity` judges one. |
 | **Headless runs** | `ak run` runs any kind non-interactively and returns one JSON result — the transport other tools and agents use. |
+| **Images and audio** | `ak image`, `ak audio` and `ak media` make a Codex account generate a file for any agent or script: verified, and exactly where you asked ([media](docs/media.md)). |
 | **Agents launching agents** | `ak run --pick --failover` chooses the account and moves on when it is spent; `ak fanout run` runs a list of tasks in parallel, each in its own git worktree on its own account; the `agentkit-orchestrate` skill teaches both. |
 | **Autonomy by default** | each CLI's own autonomy flag on every launch, with an opt-out that always wins: `--ask` or `AGENTKIT_PERMISSIONS=ask`. Meant for disposable or sandboxed environments. |
 | **Keys stay in one file** | `~/.config/agentkit/env` (mode 600); no key lands in a config file, a log or an output. |
@@ -107,7 +108,7 @@ python3 ≥ 3.9. Nothing else.
 ## Install
 
 ```bash
-git clone --branch v1.7.1 https://github.com/DailybotHQ/coding-agents-kit && ./coding-agents-kit/install.sh
+git clone --branch v1.8.0 https://github.com/DailybotHQ/coding-agents-kit && ./coding-agents-kit/install.sh
 ```
 
 Verify the checkout against the release's checksums (every shipped file is
@@ -115,7 +116,7 @@ listed):
 
 ```bash
 cd coding-agents-kit
-curl -fsSLO https://github.com/DailybotHQ/coding-agents-kit/releases/download/v1.7.1/SHA256SUMS
+curl -fsSLO https://github.com/DailybotHQ/coding-agents-kit/releases/download/v1.8.0/SHA256SUMS
 shasum -a 256 -c SHA256SUMS --ignore-missing      # Linux: sha256sum -c SHA256SUMS --ignore-missing
 ```
 
@@ -123,7 +124,7 @@ Windows: `.\coding-agents-kit\install.ps1`. Scripts and containers:
 `./coding-agents-kit/install.sh --no-rc`. Details, upgrades and uninstall:
 [docs/install.md](docs/install.md).
 
-Let an agent do it: `npx --yes skills add DailybotHQ/coding-agents-kit@v1.7.1 --skill agentkit-setup`, then ask it
+Let an agent do it: `npx --yes skills add DailybotHQ/coding-agents-kit@v1.8.0 --skill agentkit-setup`, then ask it
 to set the kit up on this machine or to write a container recipe ([setup](docs/setup.md)).
 
 ## Quickstart
@@ -142,6 +143,8 @@ ak claude -- @src/app.ts   # `--` sends everything after it to the CLI untouched
 ak usage                   # quota and usage of every account, one row each
 ak ps                      # the sessions ak launched that are still running, with their account
 ak run codex --cwd ~/src/api --timeout 900 --output-format json -- "fix the failing test"
+ak image -o hero.png --aspect 16:9 -- "A lighthouse at dusk, flat illustration, no text"
+ak audio @work -o ding.mp3 --type sfx --seconds 2 -- "One soft bell"      # ak media check: which accounts can
 ```
 
 ### Several accounts
@@ -194,9 +197,10 @@ ak pick codex --owner local:w1:p1 --count 2      # spreads lanes: every active l
 
 | Skill | For | Install |
 | --- | --- | --- |
-| `agentkit` | launching kinds, accounts, `ak run`, `ak usage`, `ak pick` (`ak --skill`) | `npx --yes skills add DailybotHQ/coding-agents-kit@v1.7.1 --skill agentkit` |
-| `agentkit-setup` | installing, configuring and repairing the kit (`ak --skill setup`) | `npx --yes skills add DailybotHQ/coding-agents-kit@v1.7.1 --skill agentkit-setup` |
-| `agentkit-orchestrate` | several agents over several accounts and vendors (`ak --skill orchestrate`) | `npx --yes skills add DailybotHQ/coding-agents-kit@v1.7.1 --skill agentkit-orchestrate` |
+| `agentkit` | launching kinds, accounts, `ak run`, `ak usage`, `ak pick` (`ak --skill`) | `npx --yes skills add DailybotHQ/coding-agents-kit@v1.8.0 --skill agentkit` |
+| `agentkit-setup` | installing, configuring and repairing the kit (`ak --skill setup`) | `npx --yes skills add DailybotHQ/coding-agents-kit@v1.8.0 --skill agentkit-setup` |
+| `agentkit-orchestrate` | several agents over several accounts and vendors (`ak --skill orchestrate`) | `npx --yes skills add DailybotHQ/coding-agents-kit@v1.8.0 --skill agentkit-orchestrate` |
+| `agentkit-media` | generating images and audio through a Codex account (`ak --skill media`) | `npx --yes skills add DailybotHQ/coding-agents-kit@v1.8.0 --skill agentkit-media` |
 
 ### The grammar
 
@@ -256,7 +260,8 @@ Autonomy by default with an always-effective opt-out (`--ask`,
 `AGENTKIT_PERMISSIONS=ask`), keys only in `~/.config/agentkit/env` (mode 600),
 no network except `ak install` fetching a pinned vendor installer you asked
 for and `ak usage` / `ak pick` querying the usage endpoint of an account you run (one
-request per account, read-only). Report vulnerabilities privately — see [SECURITY.md](SECURITY.md);
+request per account, read-only), and `ak audio` downloading the sound its run
+generated. Report vulnerabilities privately — see [SECURITY.md](SECURITY.md);
 the threat model is [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Documentation
@@ -267,6 +272,8 @@ the threat model is [docs/SECURITY.md](docs/SECURITY.md).
 - [Profiles](docs/profiles.md) — accounts per CLI, keys per profile, Herdr hooks
 - [Permissions](docs/permissions.md) — autonomy by default, the `--ask` opt-out, the `classic` and `providers` aliases
 - [`ak run`](docs/run.md) — the headless contract, exit codes, the JSON envelope; `--pick` and `--failover`
+- [Agents asking agents for work](docs/agents.md) — which command for which request: one answer, a conversation, media, parallel tasks, an open pane
+- [`ak image`, `ak audio`, `ak media`](docs/media.md) — generated files from a Codex account, scripts and batches, the Sound plugin per account ([schema](docs/schema/media-v1.json))
 - [`ak fanout`](docs/fanout.md) — N tasks in N git worktrees over your accounts, one result ([schema](docs/schema/fanout-v1.json))
 - [Set up on any machine or container](docs/setup.md) — `ak setup`, the `agentkit-setup` skill, container recipes
 - [`ak usage`, `ak pick`, `ak capacity` and `ak lease`](docs/usage.md) — quota per account, reading the table, choosing an account, one account's room, the usage cache, leases ([usage-v1](docs/schema/usage-v1.json), [pick-v1](docs/schema/pick-v1.json), [capacity-v1](docs/schema/capacity-v1.json), [leases-v1](docs/schema/leases-v1.json))
@@ -277,7 +284,7 @@ the threat model is [docs/SECURITY.md](docs/SECURITY.md).
 - [Local models](docs/local-models.md) — every agent on LM Studio, Ollama, llama.cpp or vLLM (`claude-local`, `codex-local`, `pi-local`, …)
 - [Omarchy](docs/omarchy.md) — Omarchy's packages and accounts: install and update routes, `@default` as the selected account
 - [Threat model](docs/SECURITY.md) · [Testing](docs/TESTING_GUIDE.md) · [Changelog](CHANGELOG.md)
-- For agents: `ak --skill` prints the bundled skill (`ak --skill setup`, `ak --skill orchestrate` the others);
+- For agents: `ak --skill` prints the bundled skill (`ak --skill setup`, `ak --skill orchestrate`, `ak --skill media` the others);
   install lines in [Skills for agents](#skills-for-agents).
 
 ## Contributing

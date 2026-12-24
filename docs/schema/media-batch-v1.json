@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/DailybotHQ/coding-agents-kit/blob/v1.8.0/docs/schema/media-batch-v1.json",
+  "title": "ak media batch --json (media-batch-v1)",
+  "description": "The one JSON object ak media batch prints: the media-v1 result of every job, in the order of the batch file. Identifiers are profile names (@default, @name), never an e-mail, an account id or a token; no signed link or task id is ever in it. Additional keys may appear in later minor versions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "interface",
+    "exit",
+    "duration_s",
+    "summary",
+    "jobs"
+  ],
+  "properties": {
+    "schema": {
+      "const": "media-batch-v1"
+    },
+    "interface": {
+      "const": 1
+    },
+    "exit": {
+      "type": "integer",
+      "description": "0 when every job is, 3 when none started, 5 cancelled, else 1."
+    },
+    "duration_s": {
+      "type": "number",
+      "minimum": 0
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok",
+        "failed"
+      ],
+      "properties": {
+        "ok": {
+          "type": "integer"
+        },
+        "failed": {
+          "type": "integer"
+        }
+      }
+    },
+    "jobs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "result"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "result": {
+            "type": "object",
+            "description": "A media-v1 object."
+          }
+        }
+      }
+    }
+  }
+}

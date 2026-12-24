@@ -113,6 +113,11 @@ if [ -n "${FAKE_FAIL_FOR:-}" ]; then
   esac
 fi
 
+# FAKE_MEDIA=<spec>: the codex fake generates media (tests/py/fake_media.py, named by FAKE_MEDIA_PY).
+if [ -n "${FAKE_MEDIA:-}" ]; then
+  exec python3 "${FAKE_MEDIA_PY}" "$@"
+fi
+
 fake_has() {
   want="$1"
   shift

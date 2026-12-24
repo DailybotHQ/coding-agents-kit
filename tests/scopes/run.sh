@@ -390,13 +390,55 @@ scope_run() {
   done
   ak_split FAKE_MODE=headless FAKE_RESULT="ok" FAKE_STDERR="cli-progress-line" -- run claude --cwd "${p}" --output-format json -- "q"
   expect_eq "the envelope has exactly the contract's fields" \
-    "$(envelope_field 'sorted(d)')" '["cli_exit", "cwd", "duration_s", "exit", "interface", "kind", "profile", "result_text", "tokens", "truncated"]'
+    "$(envelope_field 'sorted(d)')" '["cli_exit", "cwd", "duration_s", "exit", "interface", "kind", "profile", "result_text", "session_id", "tokens", "truncated"]'
 
   expect_eq "envelope values" "$(envelope_field '[d["interface"], d["kind"], d["profile"], d["cwd"], d["exit"], d["cli_exit"], d["truncated"]]')" \
     "[1, \"claude\", \"@default\", \"${p}\", 0, 0, false]"
   expect_eq "duration_s is a non-negative number" "$(envelope_field 'isinstance(d["duration_s"], (int, float)) and d["duration_s"] >= 0')" true
   expect_has "the CLI's own output (transcript) goes to stderr" "$(cat "${BOX}/err")" '"result":"ok"'
   expect_has "the CLI's stderr reaches stderr" "$(cat "${BOX}/err")" "cli-progress-line"
+
+  # --- the CLI's own options, attachments, a brief in a file, another turn --------
+  rm -f "${BOX}/log"
+  ak_split FAKE_LOG="${BOX}/log" -- run claude --cwd "${p}" --with --effort high --max-turns 3 -- "x"
+  expect_eq "--with hands the CLI its own options, before the prompt" "${?}:$(logged_argv)" "0:--effort|high|--max-turns|3|-p|x|--permission-mode|default"
+  rm -f "${BOX}/log"
+  ak_split FAKE_LOG="${BOX}/log" -- codex --headless --cwd "${p}" --with -c 'a="b c"' -- "x"
+  expect_eq "ak <kind> --headless is ak run <kind>; a subcommand's options go after it" "${?}:$(logged_argv)" "0:exec|-c|a=\"b c\"|-C|${p}|--sandbox|workspace-write|x"
+  for out in "--with -- x" "--with --model opus -- x" "--with --output-format json -- x" "--with --timeout 5 -- x" "--with --permission-mode bypassPermissions -- x" \
+      "--with --effort high" "--resume bad/id -- x" "--resume abc --pick -- x" "--image nope.png -- x" "--prompt-file nope.md" "--prompt-file ${BOX}/prompt.txt -- x"; do
+    # shellcheck disable=SC2086  # the words of one command line
+    ak_split -- run claude --cwd "${p}" ${out}; status=$?
+    expect_eq "ak run claude ${out//${BOX}\//}: a usage error" "${status}" 2
+  done
+  printf '"quoted" $(x)\nlast' > "${BOX}/work/brief.md"
+  rm -f "${BOX}/log"
+  ak_split FAKE_LOG="${BOX}/log" -- run claude --cwd "${p}" --prompt-file brief.md
+  expect_eq "--prompt-file reads the prompt from a file, as it is" "$(sed -n 's/^ARGC=//p' "${BOX}/log"):$(grep -cxF 'ARG="quoted" $(x)' "${BOX}/log")" "4:1"
+  printf 'x' > "${BOX}/work/a.png"
+  rm -f "${BOX}/log"
+  ak_split FAKE_LOG="${BOX}/log" -- run codex --cwd "${p}" --image a.png -- "x"
+  expect_eq "--image attaches a file by its absolute path" "$(logged_argv)" "exec|-i|${BOX}/work/a.png|-C|${p}|--sandbox|workspace-write|x"
+  ak_split -- run claude --cwd "${p}" --image a.png -- "x"; status=$?
+  expect_eq "--image on a CLI without attachments is a usage error" "${status}" 2
+  local -a resumes=(
+    "claude|--resume|s-1|-p|x|--permission-mode|default"
+    "codex|exec|-C|${p}|--sandbox|workspace-write|resume|s-1|x"
+    "cursor|--resume=s-1|-p|x|--trust"
+    "opencode|run|--session|s-1|x"
+    "antigravity|--conversation|s-1|-p|x"
+  )
+  for row in "${resumes[@]}"; do
+    rm -f "${BOX}/log"
+    ak_split FAKE_LOG="${BOX}/log" -- run "${row%%|*}" --cwd "${p}" --resume s-1 -- "x"
+    expect_eq "ak run ${row%%|*} --resume continues that session" "$(logged_argv)" "${row#*|}"
+  done
+  ak_split -- run pi --cwd "${p}" --resume s-1 -- "x"; status=$?
+  expect_eq "--resume on a CLI without headless resume is a usage error" "${status}" 2
+  for row in "claude|fake-session" "codex|fake-thread" "antigravity|fake-conv" "pi|null"; do
+    ak_split FAKE_MODE=headless -- run "${row%%|*}" --cwd "${p}" --output-format json -- "q"
+    expect_eq "${row%%|*}'s envelope carries the session to resume (${row#*|})" "$(envelope_field 'd["session_id"]')" "${row#*|}"
+  done
 
   # --- token metering: reported values only, never imputed -----------------
   ak_split FAKE_MODE=headless FAKE_USAGE="10,5,3,2" FAKE_RESULT="ok" -- run claude --cwd "${p}" --output-format json -- "q"
